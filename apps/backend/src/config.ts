@@ -3,9 +3,13 @@ import path from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_TIMEZONE } from '@discipline-os/shared';
 
-// Load workspace-local .env first, then monorepo root .env as fallback (without overriding existing env)
-dotenv.config();
-dotenv.config({ path: path.resolve(import.meta.dirname, '../../../.env') });
+// Load workspace-local .env(.local) first, then monorepo root .env(.local) as fallback (never overriding existing env)
+const backendRoot = path.resolve(import.meta.dirname, '..');
+const repoRoot = path.resolve(import.meta.dirname, '../../..');
+dotenv.config({ path: path.join(backendRoot, '.env.local'), quiet: true });
+dotenv.config({ path: path.join(backendRoot, '.env'), quiet: true });
+dotenv.config({ path: path.join(repoRoot, '.env.local'), quiet: true });
+dotenv.config({ path: path.join(repoRoot, '.env'), quiet: true });
 
 const csvList = z
   .string()
@@ -42,13 +46,28 @@ export type AppConfig = z.infer<typeof envSchema> & {
   allowedOwnerEmails: string[];
 };
 
+function hasPlaceholderValue(value: string): boolean {
+  return /(REPLACE_ME|CHANGE_ME|USER:PASSWORD)/i.test(value);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = envSchema.parse(env);
 
   if (parsed.NODE_ENV === 'production') {
-    if (!parsed.CLERK_PUBLISHABLE_KEY || !parsed.CLERK_SECRET_KEY) {
+    if (
+      !parsed.CLERK_PUBLISHABLE_KEY ||
+      !parsed.CLERK_SECRET_KEY ||
+      hasPlaceholderValue(parsed.CLERK_PUBLISHABLE_KEY) ||
+      hasPlaceholderValue(parsed.CLERK_SECRET_KEY)
+    ) {
       throw new Error(
-        'CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY are required in production'
+        'Valid CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY are required in production'
+      );
+    }
+    const rawDbUrl = (env.DATABASE_URL ?? '').trim();
+    if (!rawDbUrl || hasPlaceholderValue(rawDbUrl)) {
+      throw new Error(
+        'Valid DATABASE_URL must be explicitly configured in production'
       );
     }
     if (

@@ -1,0 +1,37 @@
+title = "Discipline OS Secret Scanning Rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "clerk-secret-key"
+description = "Clerk Secret Key (sk_test_ or sk_live_)"
+regex = '''\bsk_(?:test|live)_(?!REPLACE)[A-Za-z0-9]{10,}\b'''
+keywords = ["sk_test_", "sk_live_"]
+
+[[rules]]
+id = "clerk-publishable-key-committed"
+description = "Real Clerk Publishable Key committed into tracked file"
+regex = '''\bpk_(?:test|live)_(?!REPLACE)[A-Za-z0-9]{16,}\b'''
+keywords = ["pk_test_", "pk_live_"]
+
+[[rules]]
+id = "vite-forbidden-secret-var"
+description = "Forbidden server-side secret exposed via VITE_ prefix"
+regex = '''\bVITE_(?:CLERK_SECRET_KEY|DATABASE_URL|POSTGRES_PASSWORD|PRIVATE_KEY|SECRET_KEY)\b'''
+keywords = ["VITE_"]
+
+[allowlist]
+description = "Allow safe non-secret placeholders and dev-only dummy connection strings"
+regexes = [
+  '''REPLACE_ME''',
+  '''CHANGE_ME''',
+  '''USER:PASSWORD@HOST''',
+  '''placeholder:placeholder@localhost''',
+  '''ci_placeholder@localhost''',
+  '''discipline_os_user:dev@localhost''',
+  '''discipline_os_dev_password''',
+]
+paths = [
+  '''package-lock\.json$''',
+]

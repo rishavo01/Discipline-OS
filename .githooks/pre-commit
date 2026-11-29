@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+set -e
+
+# Always run cross-platform Node secret scanner on staged files (redacted output)
+node scripts/secret-scan.mjs --staged
+
+# Also run Gitleaks when installed locally
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact --no-banner --config .gitleaks.toml
+fi

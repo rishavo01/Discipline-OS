@@ -17,7 +17,9 @@
     "db:validate": "npm run prisma:validate --workspace=@discipline-os/backend",
     "db:generate": "npm run prisma:generate --workspace=@discipline-os/backend",
     "db:migrate:dev": "npm run prisma:migrate:dev --workspace=@discipline-os/backend",
-    "db:migrate:deploy": "npm run prisma:migrate:deploy --workspace=@discipline-os/backend"
+    "db:migrate:deploy": "npm run prisma:migrate:deploy --workspace=@discipline-os/backend",
+    "security:scan": "node scripts/secret-scan.mjs",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "oxlint": "^1.94.0"

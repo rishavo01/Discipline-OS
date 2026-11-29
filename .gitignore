@@ -1,5 +1,39 @@
+# Environment variables (applies to root and all nested workspaces)
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+
+# Local Clerk configuration
+.clerk/
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Private credentials & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
+# Database backups & local storage volumes (preserves Prisma .sql migrations)
+backups/
+*.dump
+*.sql.gz
+storage/
+
 # Logs
-logs
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -7,35 +41,14 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Dependencies & Build Outputs
-node_modules
-apps/*/node_modules
-packages/*/node_modules
-dist
-dist-ssr
-apps/*/dist
-packages/*/dist
-*.tsbuildinfo
-*.local
-
-# Editor directories and files
+# Editor & Operating system files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
-
-# Environment secrets & local storage volumes
-.env
-.env.*
-!.env.example
-apps/*/.env
-apps/*/.env.*
-!apps/*/.env.example
-storage/
-apps/backend/storage/
-backups/

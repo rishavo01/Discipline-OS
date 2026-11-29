@@ -6,7 +6,9 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 ARG VITE_CLERK_PUBLISHABLE_KEY=""
+ARG VITE_API_BASE_URL="/api/v1"
 ENV VITE_CLERK_PUBLISHABLE_KEY=${VITE_CLERK_PUBLISHABLE_KEY}
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json ./packages/shared/

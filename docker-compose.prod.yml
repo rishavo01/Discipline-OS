@@ -1,6 +1,11 @@
 # =============================================================================
 # Discipline OS — Isolated Production Docker Compose (/opt/discipline-os)
 # Clerk Authentication + Dedicated PostgreSQL + Private Storage
+# Least-privilege secret injection:
+#   - PostgreSQL receives ONLY database credentials (never Clerk secrets).
+#   - Backend receives ONLY backend Clerk + DB + runtime settings.
+#   - Frontend receives ONLY public build-time VITE_* variables (never secrets).
+#   - Nginx receives ZERO application secrets.
 # Completely isolated from MeroPharma (dedicated containers, network, volumes, DB).
 # PostgreSQL port 5432 is NEVER exposed publicly.
 # =============================================================================
@@ -10,12 +15,10 @@ services:
     image: postgres:16-alpine
     container_name: discipline-os-postgres
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       - discipline-os-pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -40,13 +43,20 @@ services:
     depends_on:
       discipline-os-postgres:
         condition: service_healthy
-    env_file:
-      - .env
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@discipline-os-postgres:5432/${POSTGRES_DB}?schema=public
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      APP_URL: ${APP_URL:?APP_URL is required}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Kathmandu}
+      CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:?CLERK_PUBLISHABLE_KEY is required}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:?CLERK_SECRET_KEY is required}
+      CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:?CLERK_AUTHORIZED_PARTIES is required}
+      ALLOWED_CLERK_USER_IDS: ${ALLOWED_CLERK_USER_IDS:-}
+      ALLOWED_OWNER_EMAILS: ${ALLOWED_OWNER_EMAILS:-}
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@discipline-os-postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
       STORAGE_DIR: /data/storage
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
     ports:
       - "127.0.0.1:4005:4000"
     volumes:
@@ -70,7 +80,8 @@ services:
       context: .
       dockerfile: apps/frontend/Dockerfile
       args:
-        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY}
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:?VITE_CLERK_PUBLISHABLE_KEY is required}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
     container_name: discipline-os-frontend
     restart: unless-stopped
     depends_on:

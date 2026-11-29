@@ -1,4 +1,4 @@
-import { clerkClient, clerkMiddleware, getAuth } from '@clerk/express';
+import { createClerkClient, clerkMiddleware, getAuth } from '@clerk/express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { AppConfig } from '../config.js';
 import type { DataStore, UserRecord } from '../repositories/store.js';
@@ -42,8 +42,12 @@ interface CachedProfile {
  * Caches Clerk profile metadata briefly in memory (5 min) while always verifying
  * the Clerk session token on every single request.
  */
-export function createOfficialClerkResolver(): ClerkIdentityResolver {
+export function createOfficialClerkResolver(config: AppConfig): ClerkIdentityResolver {
   const profileCache = new Map<string, CachedProfile>();
+  const clerk = createClerkClient({
+    publishableKey: config.CLERK_PUBLISHABLE_KEY || undefined,
+    secretKey: config.CLERK_SECRET_KEY || undefined,
+  });
 
   return async (req: Request): Promise<ClerkVerifiedIdentity | null> => {
     const auth = getAuth(req);
@@ -63,7 +67,7 @@ export function createOfficialClerkResolver(): ClerkIdentityResolver {
       };
     }
 
-    const clerkUser = await clerkClient.users.getUser(clerkUserId);
+    const clerkUser = await clerk.users.getUser(clerkUserId);
     const primaryEmail =
       clerkUser.emailAddresses.find((e) => e.id === clerkUser.primaryEmailAddressId)
         ?.emailAddress ??
@@ -101,15 +105,20 @@ export function createClerkAuthStack(
   baseMiddleware: RequestHandler;
   requireClerkAuth: RequestHandler;
 } {
-  const baseMiddleware: RequestHandler = customResolver
-    ? (_req, _res, next) => next()
-    : clerkMiddleware({
-        publishableKey: config.CLERK_PUBLISHABLE_KEY || undefined,
-        secretKey: config.CLERK_SECRET_KEY || undefined,
-        authorizedParties: config.authorizedParties,
-      });
+  const clerkConfigured = Boolean(
+    config.CLERK_PUBLISHABLE_KEY && config.CLERK_SECRET_KEY
+  );
 
-  const resolveIdentity = customResolver ?? createOfficialClerkResolver();
+  const baseMiddleware: RequestHandler =
+    customResolver || !clerkConfigured
+      ? (_req, _res, next) => next()
+      : clerkMiddleware({
+          publishableKey: config.CLERK_PUBLISHABLE_KEY,
+          secretKey: config.CLERK_SECRET_KEY,
+          authorizedParties: config.authorizedParties,
+        });
+
+  const resolveIdentity = customResolver ?? createOfficialClerkResolver(config);
 
   const requireClerkAuth = async (
     req: Request,
@@ -117,6 +126,14 @@ export function createClerkAuthStack(
     next: NextFunction
   ) => {
     try {
+      if (!customResolver && !clerkConfigured) {
+        throw new AppError(
+          503,
+          'AUTH_NOT_CONFIGURED',
+          'Clerk authentication is not configured on the backend server.'
+        );
+      }
+
       // Validate Origin header on state-changing requests against configured APP_URL / authorizedParties
       const method = req.method.toUpperCase();
       if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {

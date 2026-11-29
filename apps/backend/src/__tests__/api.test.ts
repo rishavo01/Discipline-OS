@@ -264,4 +264,54 @@ describe('Discipline OS Backend — Clerk Auth, Allowlist, Sync & Isolation', ()
     expect(mergeRes.body.results[0].serverRecord.accomplished).toContain('Clerk auth + PostgreSQL');
     expect(mergeRes.body.results[0].serverRecord.accomplished).toContain('5K run on iPhone');
   });
+
+  it('fails closed in production when Clerk credentials, DATABASE_URL, or allowlist are missing or placeholder', () => {
+    const validTestDb = 'postgresql://discipline_os_user:dev@localhost:5435/discipline_os';
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        DATABASE_URL: validTestDb,
+        ALLOWED_OWNER_EMAILS: 'owner@example.com',
+      })
+    ).toThrow(/CLERK_PUBLISHABLE_KEY/);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        CLERK_PUBLISHABLE_KEY: 'pk_live_REPLACE_ME',
+        CLERK_SECRET_KEY: 'sk_live_REPLACE_ME',
+        DATABASE_URL: validTestDb,
+        ALLOWED_OWNER_EMAILS: 'owner@example.com',
+      })
+    ).toThrow(/CLERK_PUBLISHABLE_KEY/);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        CLERK_PUBLISHABLE_KEY: 'pk_live_ok',
+        CLERK_SECRET_KEY: 'sk_live_ok',
+        ALLOWED_OWNER_EMAILS: 'owner@example.com',
+      })
+    ).toThrow(/DATABASE_URL/);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        CLERK_PUBLISHABLE_KEY: 'pk_live_ok',
+        CLERK_SECRET_KEY: 'sk_live_ok',
+        DATABASE_URL: 'postgresql://USER:PASSWORD@HOST:5432/DATABASE',
+        ALLOWED_OWNER_EMAILS: 'owner@example.com',
+      })
+    ).toThrow(/DATABASE_URL/);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        CLERK_PUBLISHABLE_KEY: 'pk_live_ok',
+        CLERK_SECRET_KEY: 'sk_live_ok',
+        DATABASE_URL: validTestDb,
+      })
+    ).toThrow(/ALLOWED_CLERK_USER_IDS/);
+  });
 });

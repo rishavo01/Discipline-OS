@@ -83,13 +83,16 @@ export interface ApiClient {
   }>;
 }
 
+export const DEFAULT_API_BASE_URL: string =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || '/api/v1';
+
 /**
  * Authenticated API client powered by Clerk's `getToken()` session token API.
  * Tokens are obtained fresh per request and NEVER persisted in localStorage or IndexedDB.
  */
 export function createClerkApiClient(
   getToken: () => Promise<string | null>,
-  baseUrl = '/api/v1'
+  baseUrl = DEFAULT_API_BASE_URL
 ): ApiClient {
   async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const token = await getToken();

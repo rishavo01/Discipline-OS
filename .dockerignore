@@ -1,21 +1,44 @@
+# Version control, CI, hooks & agent metadata
 .git
 .github
+.githooks
+.clerk
+
+# Dependencies & Build outputs
 node_modules
 apps/*/node_modules
 packages/*/node_modules
 dist
+build
+coverage
+.vite
 apps/*/dist
 packages/*/dist
+*.tsbuildinfo
+
+# Environment secrets, private keys & local volumes
 .env
 .env.*
 !.env.example
+!.env.*.example
 apps/*/.env
 apps/*/.env.*
 !apps/*/.env.example
+!apps/*/.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets
 storage
 apps/backend/storage
 backups
+*.dump
+*.sql.gz
+
+# Docs, scripts, logs & OS metadata
 docs
 scripts
 *.log
 .DS_Store
+Thumbs.db
