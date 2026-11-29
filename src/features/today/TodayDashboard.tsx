@@ -315,30 +315,27 @@ export function TodayDashboard({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Editorial Greeting Header */}
-      <header className="flex items-center justify-between gap-4">
+    <div className="space-y-4 sm:space-y-6">
+      {/* Crisp Editorial Greeting Header (never overlaps iOS status bar / Dynamic Island) */}
+      <header className="flex items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-[var(--text-secondary)]">
+          <div className="flex flex-wrap items-center gap-2 text-xs sm:text-[13px] font-semibold text-[var(--text-secondary)]">
             <span>{formatDisplayDate(today)}</span>
-            <span className="inline-flex items-center rounded-full bg-[var(--accent-primary-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--accent-primary)] tabular-nums">
+            <span className="inline-flex items-center rounded-full bg-[var(--accent-primary-soft)] px-2.5 py-0.5 text-[11px] sm:text-xs font-bold text-[var(--accent-primary)] tabular-nums">
               Day {Math.max(1, challengeDay)} of {settings.challengeLength}
             </span>
           </div>
-          <h1 className="font-display text-[28px] sm:text-[34px] lg:text-[38px] font-extrabold tracking-[-0.03em] leading-[1.1] text-[var(--text-primary)]">
+          <h1 className="font-display text-[26px] sm:text-[34px] lg:text-[38px] font-extrabold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)] truncate">
             {greeting}
             {settings.userName ? `, ${settings.userName}` : ''}
           </h1>
-          <p className="text-[13px] sm:text-sm text-[var(--text-secondary)]">
-            Small disciplined blocks compound into extraordinary output.
-          </p>
         </div>
 
         <button
           type="button"
           onClick={onOpenProfile}
           aria-label="Open profile settings"
-          className="shrink-0 h-13 w-13 sm:h-14 sm:w-14 rounded-full overflow-hidden ring-2 ring-[var(--border-strong)] hover:ring-[var(--accent-primary)] transition-colors bg-[#1B1B1B]"
+          className="shrink-0 h-11 w-11 sm:h-13 sm:w-13 rounded-full overflow-hidden ring-2 ring-[var(--border-strong)] hover:ring-[var(--accent-primary)] transition-colors bg-[#1B1B1B]"
         >
           <img
             src="/illustrations/profile-avatar.jpg"
@@ -349,9 +346,9 @@ export function TodayDashboard({
       </header>
 
       {/* Main Adaptive Bento Layout (Desktop: Main 8 cols + Contextual Right Rail 4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* Left Primary Column */}
-        <div className="xl:col-span-8 space-y-6">
+        <div className="xl:col-span-8 space-y-4 sm:space-y-6">
           {/* Centerpiece Hero Discipline Card */}
           <DisciplineHero
             score={daySummary.totalScore}
@@ -365,8 +362,8 @@ export function TodayDashboard({
           />
 
           {/* Habit Filter Pills */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-[20px] sm:text-[22px] font-extrabold tracking-[-0.02em]">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <h2 className="font-display text-[19px] sm:text-[22px] font-extrabold tracking-[-0.02em]">
               Daily Habits
             </h2>
             <SegmentedControl<HabitFilter>

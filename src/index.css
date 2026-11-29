@@ -154,13 +154,15 @@ body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   overflow-x: clip;
+  min-height: 100vh;
+  min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  min-height: 100dvh;
+  overscroll-behavior-y: none;
 }
 
 h1,
@@ -187,28 +189,43 @@ select {
   color: var(--text-primary);
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
 
-.safe-top {
-  padding-top: env(safe-area-inset-top, 0px);
-}
+  /* Safe-area helpers placed inside @layer utilities so responsive Tailwind classes override cleanly */
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
 
-.safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
+  .safe-top-page {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.875rem);
+  }
 
-.pb-dock-safe {
-  padding-bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px));
-}
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 
-.no-scrollbar {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
+  .pb-dock-safe {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 7.75rem);
+  }
+
+  .dock-bottom-anchor {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 0.625rem);
+  }
+
+  .ios-status-shield {
+    height: env(safe-area-inset-top, 0px);
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

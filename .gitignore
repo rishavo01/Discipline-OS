@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment secrets & local storage volumes
+.env
+.env.*
+!.env.example
+storage/
+server/storage/
+backups/

@@ -21,8 +21,78 @@ import type {
 import { addDays, DEFAULT_TIMEZONE, getTodayDate } from '@/lib/dates';
 import { DEFAULT_DAILY_ROUTINE, DEFAULT_WORKOUT_SCHEDULE } from '@/lib/presets';
 import { backupPayloadSchema } from '@/db/backupSchema';
+import { createId } from '@/lib/utils';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
+
+export type SyncableTableName =
+  | 'settings'
+  | 'activeTimer'
+  | 'tasks'
+  | 'focusSessions'
+  | 'fitnessLogs'
+  | 'bodyMetrics'
+  | 'englishLogs'
+  | 'vocabulary'
+  | 'ieltsMocks'
+  | 'codingProjects'
+  | 'codingLogs'
+  | 'salesLeads'
+  | 'salesActivities'
+  | 'disciplineLogs'
+  | 'journalEntries';
+
+export const SYNCABLE_TABLES: SyncableTableName[] = [
+  'settings',
+  'activeTimer',
+  'tasks',
+  'focusSessions',
+  'fitnessLogs',
+  'bodyMetrics',
+  'englishLogs',
+  'vocabulary',
+  'ieltsMocks',
+  'codingProjects',
+  'codingLogs',
+  'salesLeads',
+  'salesActivities',
+  'disciplineLogs',
+  'journalEntries',
+];
+
+export interface SyncQueueItem {
+  id: string; // clientMutationId
+  entityType: SyncableTableName;
+  entityId: string;
+  operation: 'upsert' | 'delete';
+  baseVersion: number;
+  payload?: Record<string, unknown>;
+  attempts: number;
+  nextRetryAt: number;
+  status: 'pending' | 'failed';
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface SyncMetaRecord {
+  id: 'sync-meta';
+  deviceId: string;
+  deviceName: string;
+  ownerUserId: string | null;
+  ownerEmail: string | null;
+  lastCursor: number;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  migratedAt: string | null;
+}
+
+export interface EntityVersionRecord {
+  key: string; // `${entityType}:${entityId}`
+  entityType: SyncableTableName;
+  entityId: string;
+  version: number;
+  updatedAt: string;
+}
 
 export function createDefaultSettings(today = getTodayDate(DEFAULT_TIMEZONE)): AppSettings {
   return {
@@ -83,11 +153,28 @@ export function createDefaultMeroPharmaProject(): CodingProject {
   return {
     id: 'proj_meropharma',
     name: 'MeroPharma',
-    description: 'Pharmacy management, inventory, expiry alert, and billing SaaS for Nepali pharmacies.',
+    description:
+      'Pharmacy management, inventory, expiry alert, and billing SaaS for Nepali pharmacies.',
     status: 'active',
     isDefault: true,
     createdAt: now,
     updatedAt: now,
+  };
+}
+
+export function createDefaultSyncMeta(): SyncMetaRecord {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isIphone = /iPhone|iPad|iPod/i.test(ua);
+  return {
+    id: 'sync-meta',
+    deviceId: createId('dev'),
+    deviceName: isIphone ? 'iPhone Safari' : 'Desktop Browser',
+    ownerUserId: null,
+    ownerEmail: null,
+    lastCursor: 0,
+    lastSyncedAt: null,
+    lastError: null,
+    migratedAt: null,
   };
 }
 
@@ -108,6 +195,13 @@ export class DisciplineOSDatabase extends Dexie {
   salesActivities!: EntityTable<SalesActivity, 'id'>;
   disciplineLogs!: EntityTable<DisciplineLog, 'id'>;
   journalEntries!: EntityTable<JournalEntry, 'id'>;
+
+  // v2 local-first sync tables
+  syncQueue!: EntityTable<SyncQueueItem, 'id'>;
+  syncMeta!: EntityTable<SyncMetaRecord, 'id'>;
+  entityVersions!: EntityTable<EntityVersionRecord, 'key'>;
+
+  suppressSyncCapture = false;
 
   constructor(name = 'DisciplineOSDB') {
     super(name);
@@ -130,6 +224,112 @@ export class DisciplineOSDatabase extends Dexie {
       disciplineLogs: 'id, date',
       journalEntries: 'id, date',
     });
+
+    this.version(2).stores({
+      settings: 'id',
+      tasks: 'id, date, category, completed, important',
+      focusSessions: 'id, date, category, completed',
+      activeTimer: 'id',
+      fitnessLogs: 'id, date, type',
+      bodyMetrics: 'id, date',
+      englishLogs: 'id, date, skill',
+      vocabulary: 'id, date, mastered',
+      ieltsMocks: 'id, date',
+      voiceRecordings: 'id, date',
+      codingProjects: 'id, status, isDefault',
+      codingLogs: 'id, date, projectId',
+      salesLeads: 'id, stage, followUpDate, updatedAt',
+      salesActivities: 'id, date, leadId, type',
+      disciplineLogs: 'id, date',
+      journalEntries: 'id, date',
+      syncQueue: 'id, entityType, entityId, status, createdAt',
+      syncMeta: 'id',
+      entityVersions: 'key, entityType',
+    });
+
+    this.registerSyncHooks();
+  }
+
+  private enqueueLocalMutation(
+    entityType: SyncableTableName,
+    entityId: string,
+    operation: 'upsert' | 'delete',
+    payload?: Record<string, unknown>
+  ): void {
+    if (this.suppressSyncCapture) return;
+    // Queue outside the triggering transaction to keep UI mutations completely non-blocking
+    queueMicrotask(() => {
+      void this.recordMutationToQueue(entityType, entityId, operation, payload);
+    });
+  }
+
+  async recordMutationToQueue(
+    entityType: SyncableTableName,
+    entityId: string,
+    operation: 'upsert' | 'delete',
+    payload?: Record<string, unknown>
+  ): Promise<void> {
+    try {
+      const verRec = await this.entityVersions.get(`${entityType}:${entityId}`);
+      const baseVersion = verRec?.version ?? 0;
+
+      // Coalesce multiple pending offline edits for the same entity into one clean mutation
+      const existingPending = await this.syncQueue
+        .where('entityId')
+        .equals(entityId)
+        .filter((q) => q.entityType === entityType && q.status === 'pending')
+        .first();
+
+      if (existingPending) {
+        await this.syncQueue.update(existingPending.id, {
+          operation,
+          payload: operation === 'upsert' ? payload : undefined,
+          nextRetryAt: 0,
+        });
+        return;
+      }
+
+      await this.syncQueue.put({
+        id: createId('mut'),
+        entityType,
+        entityId,
+        operation,
+        baseVersion,
+        payload: operation === 'upsert' ? payload : undefined,
+        attempts: 0,
+        nextRetryAt: 0,
+        status: 'pending',
+        lastError: null,
+        createdAt: new Date().toISOString(),
+      });
+    } catch {
+      // Never crash local-first writes if DB is closing/resetting
+    }
+  }
+
+  private registerSyncHooks(): void {
+    for (const tableName of SYNCABLE_TABLES) {
+      const table = this.table(tableName);
+
+      table.hook('creating', (_primKey, obj: Record<string, unknown>) => {
+        const entityId = String(obj.id ?? _primKey ?? '');
+        if (!entityId) return;
+        this.enqueueLocalMutation(tableName, entityId, 'upsert', { ...obj });
+      });
+
+      table.hook('updating', (modifications, primKey, obj: Record<string, unknown>) => {
+        const entityId = String(obj.id ?? primKey ?? '');
+        if (!entityId) return;
+        const merged = { ...obj, ...(modifications as Record<string, unknown>) };
+        this.enqueueLocalMutation(tableName, entityId, 'upsert', merged);
+      });
+
+      table.hook('deleting', (primKey, obj: Record<string, unknown>) => {
+        const entityId = String(obj?.id ?? primKey ?? '');
+        if (!entityId) return;
+        this.enqueueLocalMutation(tableName, entityId, 'delete');
+      });
+    }
   }
 }
 
@@ -143,19 +343,29 @@ export async function initializeDatabase(database: DisciplineOSDatabase = db): P
   }
 
   const run = async () => {
-    const existingSettings = await database.settings.get('app-settings');
-    if (!existingSettings) {
-      await database.settings.put(createDefaultSettings());
-    }
+    database.suppressSyncCapture = true;
+    try {
+      const existingSettings = await database.settings.get('app-settings');
+      if (!existingSettings) {
+        await database.settings.put(createDefaultSettings());
+      }
 
-    const existingTimer = await database.activeTimer.get('current-timer');
-    if (!existingTimer) {
-      await database.activeTimer.put(createDefaultTimerState());
-    }
+      const existingTimer = await database.activeTimer.get('current-timer');
+      if (!existingTimer) {
+        await database.activeTimer.put(createDefaultTimerState());
+      }
 
-    const projectCount = await database.codingProjects.count();
-    if (projectCount === 0) {
-      await database.codingProjects.put(createDefaultMeroPharmaProject());
+      const projectCount = await database.codingProjects.count();
+      if (projectCount === 0) {
+        await database.codingProjects.put(createDefaultMeroPharmaProject());
+      }
+
+      const existingSyncMeta = await database.syncMeta.get('sync-meta');
+      if (!existingSyncMeta) {
+        await database.syncMeta.put(createDefaultSyncMeta());
+      }
+    } finally {
+      database.suppressSyncCapture = false;
     }
   };
 
@@ -175,7 +385,13 @@ export async function exportAllData(database: DisciplineOSDatabase = db): Promis
   const settings = (await database.settings.get('app-settings')) ?? createDefaultSettings();
   const nowIso = new Date().toISOString();
 
-  await database.settings.update('app-settings', { lastBackupAt: nowIso });
+  database.suppressSyncCapture = true;
+  try {
+    await database.settings.update('app-settings', { lastBackupAt: nowIso });
+  } finally {
+    database.suppressSyncCapture = false;
+  }
+
   const updatedSettings: AppSettings = { ...settings, lastBackupAt: nowIso };
 
   const [
@@ -243,110 +459,127 @@ export async function importAllData(
 
   const data = parsed.data as BackupPayload;
 
-  await database.transaction(
-    'rw',
-    [
-      database.settings,
-      database.tasks,
-      database.focusSessions,
-      database.fitnessLogs,
-      database.bodyMetrics,
-      database.englishLogs,
-      database.vocabulary,
-      database.ieltsMocks,
-      database.codingProjects,
-      database.codingLogs,
-      database.salesLeads,
-      database.salesActivities,
-      database.disciplineLogs,
-      database.journalEntries,
-    ],
-    async () => {
-      await Promise.all([
-        database.settings.clear(),
-        database.tasks.clear(),
-        database.focusSessions.clear(),
-        database.fitnessLogs.clear(),
-        database.bodyMetrics.clear(),
-        database.englishLogs.clear(),
-        database.vocabulary.clear(),
-        database.ieltsMocks.clear(),
-        database.codingProjects.clear(),
-        database.codingLogs.clear(),
-        database.salesLeads.clear(),
-        database.salesActivities.clear(),
-        database.disciplineLogs.clear(),
-        database.journalEntries.clear(),
-      ]);
+  database.suppressSyncCapture = true;
+  try {
+    await database.transaction(
+      'rw',
+      [
+        database.settings,
+        database.tasks,
+        database.focusSessions,
+        database.fitnessLogs,
+        database.bodyMetrics,
+        database.englishLogs,
+        database.vocabulary,
+        database.ieltsMocks,
+        database.codingProjects,
+        database.codingLogs,
+        database.salesLeads,
+        database.salesActivities,
+        database.disciplineLogs,
+        database.journalEntries,
+      ],
+      async () => {
+        await Promise.all([
+          database.settings.clear(),
+          database.tasks.clear(),
+          database.focusSessions.clear(),
+          database.fitnessLogs.clear(),
+          database.bodyMetrics.clear(),
+          database.englishLogs.clear(),
+          database.vocabulary.clear(),
+          database.ieltsMocks.clear(),
+          database.codingProjects.clear(),
+          database.codingLogs.clear(),
+          database.salesLeads.clear(),
+          database.salesActivities.clear(),
+          database.disciplineLogs.clear(),
+          database.journalEntries.clear(),
+        ]);
 
-      await database.settings.put(data.settings);
-      if (data.tasks.length) await database.tasks.bulkPut(data.tasks);
-      if (data.focusSessions.length) await database.focusSessions.bulkPut(data.focusSessions);
-      if (data.fitnessLogs.length) await database.fitnessLogs.bulkPut(data.fitnessLogs);
-      if (data.bodyMetrics.length) await database.bodyMetrics.bulkPut(data.bodyMetrics);
-      if (data.englishLogs.length) await database.englishLogs.bulkPut(data.englishLogs);
-      if (data.vocabulary.length) await database.vocabulary.bulkPut(data.vocabulary);
-      if (data.ieltsMocks.length) await database.ieltsMocks.bulkPut(data.ieltsMocks);
-      if (data.codingProjects.length) {
-        await database.codingProjects.bulkPut(data.codingProjects);
-      } else {
-        await database.codingProjects.put(createDefaultMeroPharmaProject());
+        await database.settings.put(data.settings);
+        if (data.tasks.length) await database.tasks.bulkPut(data.tasks);
+        if (data.focusSessions.length) await database.focusSessions.bulkPut(data.focusSessions);
+        if (data.fitnessLogs.length) await database.fitnessLogs.bulkPut(data.fitnessLogs);
+        if (data.bodyMetrics.length) await database.bodyMetrics.bulkPut(data.bodyMetrics);
+        if (data.englishLogs.length) await database.englishLogs.bulkPut(data.englishLogs);
+        if (data.vocabulary.length) await database.vocabulary.bulkPut(data.vocabulary);
+        if (data.ieltsMocks.length) await database.ieltsMocks.bulkPut(data.ieltsMocks);
+        if (data.codingProjects.length) {
+          await database.codingProjects.bulkPut(data.codingProjects);
+        } else {
+          await database.codingProjects.put(createDefaultMeroPharmaProject());
+        }
+        if (data.codingLogs.length) await database.codingLogs.bulkPut(data.codingLogs);
+        if (data.salesLeads.length) await database.salesLeads.bulkPut(data.salesLeads);
+        if (data.salesActivities.length) await database.salesActivities.bulkPut(data.salesActivities);
+        if (data.disciplineLogs.length) await database.disciplineLogs.bulkPut(data.disciplineLogs);
+        if (data.journalEntries.length) await database.journalEntries.bulkPut(data.journalEntries);
       }
-      if (data.codingLogs.length) await database.codingLogs.bulkPut(data.codingLogs);
-      if (data.salesLeads.length) await database.salesLeads.bulkPut(data.salesLeads);
-      if (data.salesActivities.length) await database.salesActivities.bulkPut(data.salesActivities);
-      if (data.disciplineLogs.length) await database.disciplineLogs.bulkPut(data.disciplineLogs);
-      if (data.journalEntries.length) await database.journalEntries.bulkPut(data.journalEntries);
-    }
-  );
+    );
+  } finally {
+    database.suppressSyncCapture = false;
+  }
 
   return { importedTables: 14 };
 }
 
 export async function resetAllData(database: DisciplineOSDatabase = db): Promise<void> {
-  await database.transaction(
-    'rw',
-    [
-      database.settings,
-      database.tasks,
-      database.focusSessions,
-      database.activeTimer,
-      database.fitnessLogs,
-      database.bodyMetrics,
-      database.englishLogs,
-      database.vocabulary,
-      database.ieltsMocks,
-      database.voiceRecordings,
-      database.codingProjects,
-      database.codingLogs,
-      database.salesLeads,
-      database.salesActivities,
-      database.disciplineLogs,
-      database.journalEntries,
-    ],
-    async () => {
-      await Promise.all([
-        database.settings.clear(),
-        database.tasks.clear(),
-        database.focusSessions.clear(),
-        database.activeTimer.clear(),
-        database.fitnessLogs.clear(),
-        database.bodyMetrics.clear(),
-        database.englishLogs.clear(),
-        database.vocabulary.clear(),
-        database.ieltsMocks.clear(),
-        database.voiceRecordings.clear(),
-        database.codingProjects.clear(),
-        database.codingLogs.clear(),
-        database.salesLeads.clear(),
-        database.salesActivities.clear(),
-        database.disciplineLogs.clear(),
-        database.journalEntries.clear(),
-      ]);
+  database.suppressSyncCapture = true;
+  try {
+    await database.transaction(
+      'rw',
+      [
+        database.settings,
+        database.tasks,
+        database.focusSessions,
+        database.activeTimer,
+        database.fitnessLogs,
+        database.bodyMetrics,
+        database.englishLogs,
+        database.vocabulary,
+        database.ieltsMocks,
+        database.voiceRecordings,
+        database.codingProjects,
+        database.codingLogs,
+        database.salesLeads,
+        database.salesActivities,
+        database.disciplineLogs,
+        database.journalEntries,
+        database.syncQueue,
+        database.syncMeta,
+        database.entityVersions,
+      ],
+      async () => {
+        await Promise.all([
+          database.settings.clear(),
+          database.tasks.clear(),
+          database.focusSessions.clear(),
+          database.activeTimer.clear(),
+          database.fitnessLogs.clear(),
+          database.bodyMetrics.clear(),
+          database.englishLogs.clear(),
+          database.vocabulary.clear(),
+          database.ieltsMocks.clear(),
+          database.voiceRecordings.clear(),
+          database.codingProjects.clear(),
+          database.codingLogs.clear(),
+          database.salesLeads.clear(),
+          database.salesActivities.clear(),
+          database.disciplineLogs.clear(),
+          database.journalEntries.clear(),
+          database.syncQueue.clear(),
+          database.syncMeta.clear(),
+          database.entityVersions.clear(),
+        ]);
 
-      await database.settings.put(createDefaultSettings());
-      await database.activeTimer.put(createDefaultTimerState());
-      await database.codingProjects.put(createDefaultMeroPharmaProject());
-    }
-  );
+        await database.settings.put(createDefaultSettings());
+        await database.activeTimer.put(createDefaultTimerState());
+        await database.codingProjects.put(createDefaultMeroPharmaProject());
+        await database.syncMeta.put(createDefaultSyncMeta());
+      }
+    );
+  } finally {
+    database.suppressSyncCapture = false;
+  }
 }

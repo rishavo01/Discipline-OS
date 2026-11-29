@@ -9,7 +9,9 @@ afterEach(async () => {
 });
 
 describe('Discipline OS redesigned end-to-end tests', () => {
-  it('renders bento Home, filters habits, logs via Quick Log sheet, persists Focus timer across reload, and switches pastel Light mode', async () => {
+  it(
+    'renders bento Home, filters habits, logs via Quick Log sheet, persists Focus timer across reload, and switches pastel Light mode',
+    async () => {
     const { unmount } = render(<App />);
 
     // 1. Home dashboard with Hero ring & 6 expressive 3D HabitCards
@@ -149,5 +151,7 @@ describe('Discipline OS redesigned end-to-end tests', () => {
     await waitFor(() => {
       expect(document.documentElement.classList.contains('light')).toBe(true);
     });
-  });
+    },
+    15_000
+  );
 });

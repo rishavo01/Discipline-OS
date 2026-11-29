@@ -1,0 +1,475 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ACCOUNT, AUTHENTICATION & DEVICE MANAGEMENT
+// ============================================================================
+
+model User {
+  id                  String    @id @default(uuid())
+  email               String    @unique
+  passwordHash        String
+  role                String    @default("owner")
+  isActive            Boolean   @default(true)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  sessions        Session[]
+  devices         Device[]
+  settings        UserSettings?
+  activeTimer     ActiveTimerState?
+  tasks           DailyTask[]
+  focusSessions   FocusSession[]
+  fitnessLogs     FitnessLog[]
+  bodyMetrics     BodyMetric[]
+  englishLogs     EnglishLog[]
+  vocabulary      VocabularyItem[]
+  ieltsMocks      IeltsMockTest[]
+  voiceRecordings VoiceRecording[]
+  codingProjects  CodingProject[]
+  codingLogs      CodingLog[]
+  salesLeads      SalesLead[]
+  salesActivities SalesActivity[]
+  disciplineLogs  DisciplineLog[]
+  journalEntries  JournalEntry[]
+  syncOperations  SyncOperation[]
+  syncEvents      SyncEvent[]
+}
+
+model Device {
+  id         String   @id
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String   @default("Unknown device")
+  platform   String   @default("web")
+  userAgent  String   @default("")
+  syncCursor BigInt   @default(0)
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sessions       Session[]
+  syncOperations SyncOperation[]
+
+  @@index([userId])
+}
+
+model Session {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId     String?
+  device       Device?   @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  tokenHash    String    @unique
+  csrfToken    String
+  ipAddress    String    @default("")
+  userAgent    String    @default("")
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastActiveAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+// ============================================================================
+// SETTINGS, TARGETS, ROUTINE & PERSISTED FOCUS TIMER
+// ============================================================================
+
+model UserSettings {
+  id                       String    @id
+  userId                   String    @unique
+  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userName                 String    @default("")
+  theme                    String    @default("dark")
+  timezone                 String    @default("Asia/Kathmandu")
+  currency                 String    @default("NPR")
+  challengeStartDate       String
+  challengeLength          Int       @default(30)
+  ieltsExamDate            String
+  targetWeightKg           Decimal?  @db.Decimal(5, 2)
+  dailyWaterGoalMl         Int       @default(2500)
+  dailySleepGoalHours      Decimal   @default(7.5) @db.Decimal(4, 2)
+  englishWeeklyGoalMinutes Int       @default(420)
+  dailyTargets             Json
+  weeklyWorkoutSchedule    Json
+  dailyRoutine             Json
+  lastBackupAt             DateTime?
+  schemaVersion            Int       @default(1)
+  version                  Int       @default(1)
+  updatedAt                DateTime  @updatedAt
+}
+
+model ActiveTimerState {
+  id                      String   @id
+  userId                  String   @unique
+  user                    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status                  String   @default("idle")
+  category                String   @default("coding")
+  mode                    String   @default("deep_50")
+  plannedSeconds          Int      @default(3000)
+  startedAtMs             BigInt?
+  accumulatedSeconds      Int      @default(0)
+  sessionStartedIso       String?
+  breakPlannedSeconds     Int      @default(600)
+  breakStartedAtMs        BigInt?
+  breakAccumulatedSeconds Int      @default(0)
+  distractionFree         Boolean  @default(true)
+  version                 Int      @default(1)
+  updatedAt               DateTime @updatedAt
+}
+
+// ============================================================================
+// TASKS & FOCUS SESSIONS
+// ============================================================================
+
+model DailyTask {
+  id          String    @id
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  category    String
+  date        String // Local YYYY-MM-DD in Asia/Kathmandu
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  important   Boolean   @default(false)
+  notes       String    @default("")
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([userId, date])
+  @@index([userId, deletedAt])
+}
+
+model FocusSession {
+  id              String    @id
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date            String
+  category        String
+  mode            String
+  plannedMinutes  Int
+  actualMinutes   Int
+  startedAt       DateTime
+  endedAt         DateTime
+  completed       Boolean   @default(true)
+  distractionFree Boolean   @default(true)
+  notes           String    @default("")
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  @@index([userId, date])
+  @@index([userId, deletedAt])
+}
+
+// ============================================================================
+// BODY & FITNESS
+// ============================================================================
+
+model FitnessLog {
+  id                 String    @id
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date               String
+  type               String // run | walk | bodyweight | rest
+  title              String
+  durationMinutes    Int       @default(0)
+  distanceKm         Decimal   @default(0) @db.Decimal(6, 2)
+  exercisesCompleted Json      @default("[]")
+  notes              String    @default("")
+  version            Int       @default(1)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
+
+  @@index([userId, date])
+  @@index([userId, deletedAt])
+}
+
+model BodyMetric {
+  id         String    @id
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date       String
+  weightKg   Decimal?  @db.Decimal(5, 2)
+  waterMl    Int       @default(0)
+  sleepHours Decimal?  @db.Decimal(4, 2)
+  notes      String    @default("")
+  version    Int       @default(1)
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  @@unique([userId, date])
+  @@index([userId, deletedAt])
+}
+
+// ============================================================================
+// ENGLISH & IELTS (+ PRIVATE VOICE RECORDINGS METADATA)
+// ============================================================================
+
+model EnglishLog {
+  id              String    @id
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date            String
+  skill           String // listening | reading | writing | speaking | saas_pitch
+  durationMinutes Int
+  topic           String
+  notes           String    @default("")
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  @@index([userId, date])
+  @@index([userId, deletedAt])
+}
+
+model VocabularyItem {
+  id        String    @id
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      String
+  word      String
+  meaning   String
+  example   String    @default("")
+  mastered  Boolean   @default(false)
+  version   Int       @default(1)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([userId, date])
+  @@index([userId, deletedAt])
+}
+
+model IeltsMockTest {
+  id        String    @id
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      String
+  listening Decimal   @db.Decimal(3, 1)
+  reading   Decimal   @db.Decimal(3, 1)
+  writing   Decimal   @db.Decimal(3, 1)
+  speaking  Decimal   @db.Decimal(3, 1)
+  overall   Decimal   @db.Decimal(3, 1)
+  notes     String    @default("")
+  version   Int       @default(1)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([userId, date])
+  @@index([userId, deletedAt])
+}
+
+model VoiceRecording {
+  id              String    @id
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date            String
+  title           String
+  prompt          String    @default("")
+  durationSeconds Int       @default(0)
+  mimeType        String
+  fileSizeBytes   Int
+  storageKey      String    @unique
+  sha256          String
+  version         Int       @default(1)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  @@index([userId, date])
+  @@index([userId, deletedAt])
+}
+
+// ============================================================================
+// CODING & MEROPHARMA PROJECTS
+// ============================================================================
+
+model CodingProject {
+  id          String    @id
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String    @default("")
+  status      String    @default("active")
+  isDefault   Boolean   @default(false)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  logs CodingLog[]
+
+  @@index([userId, status])
+  @@index([userId, deletedAt])
+}
+
+model CodingLog {
+  id                String         @id
+  userId            String
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId         String?
+  project           CodingProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  date              String
+  durationMinutes   Int
+  objective         String
+  featuresCompleted Json           @default("[]")
+  bugsResolved      Json           @default("[]")
+  skillsLearned     Json           @default("[]")
+  notes             String         @default("")
+  version           Int            @default(1)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  deletedAt         DateTime?
+
+  @@index([userId, date])
+  @@index([userId, projectId])
+  @@index([userId, deletedAt])
+}
+
+// ============================================================================
+// SALES CRM (NPR) & BUSINESS
+// ============================================================================
+
+model SalesLead {
+  id                String    @id
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pharmacyName      String
+  contactPerson     String    @default("")
+  phone             String    @default("")
+  location          String    @default("")
+  stage             String    @default("new_lead")
+  estimatedValueNpr Decimal   @default(0) @db.Decimal(12, 2)
+  followUpDate      String    @default("")
+  lastContactedDate String    @default("")
+  demoCompleted     Boolean   @default(false)
+  notes             String    @default("")
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  activities SalesActivity[]
+
+  @@index([userId, stage])
+  @@index([userId, followUpDate])
+  @@index([userId, deletedAt])
+}
+
+model SalesActivity {
+  id           String     @id
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leadId       String?
+  lead         SalesLead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  date         String
+  pharmacyName String
+  type         String // outreach | follow_up | demo | conversion
+  notes        String     @default("")
+  version      Int        @default(1)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
+
+  @@index([userId, date])
+  @@index([userId, leadId])
+  @@index([userId, deletedAt])
+}
+
+// ============================================================================
+// DIGITAL DISCIPLINE & EVENING JOURNAL
+// ============================================================================
+
+model DisciplineLog {
+  id            String    @id
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          String
+  reelsMinutes  Int?
+  limitMinutes  Int       @default(30)
+  urgesResisted Int       @default(0)
+  distractions  Json      @default("[]")
+  notes         String    @default("")
+  version       Int       @default(1)
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  @@unique([userId, date])
+  @@index([userId, deletedAt])
+}
+
+model JournalEntry {
+  id               String    @id
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date             String
+  accomplished     String    @default("")
+  distracted       String    @default("")
+  avoided          String    @default("")
+  learned          String    @default("")
+  tomorrowPriority String    @default("")
+  version          Int       @default(1)
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  @@unique([userId, date])
+  @@index([userId, deletedAt])
+}
+
+// ============================================================================
+// SYNCHRONIZATION IDEMPOTENCY & SERVER-ISSUED MONOTONIC CURSOR LOG
+// ============================================================================
+
+model SyncOperation {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId         String?
+  device           Device?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  clientMutationId String
+  entityType       String
+  entityId         String
+  operation        String // upsert | delete
+  baseVersion      Int      @default(0)
+  resultVersion    Int      @default(1)
+  status           String // applied | merged | conflict | duplicate
+  serverSeq        BigInt   @default(0)
+  responseSnapshot Json?
+  createdAt        DateTime @default(now())
+
+  @@unique([userId, clientMutationId])
+  @@index([userId, createdAt])
+}
+
+model SyncEvent {
+  seq        BigInt    @id @default(autoincrement())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entityType String
+  entityId   String
+  operation  String // upsert | delete
+  version    Int
+  payload    Json?
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, seq])
+  @@index([userId, entityType, entityId])
+}

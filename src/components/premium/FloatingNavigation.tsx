@@ -15,6 +15,7 @@ import { motion } from 'motion/react';
 import type { ActiveTimerState, NavTab } from '@/types/domain';
 import { cn, formatTimerClock } from '@/lib/utils';
 import { getRemainingBreakSeconds, getRemainingFocusSeconds } from '@/lib/timer';
+import { useIosKeyboardOpen } from '@/hooks/useIosKeyboardOpen';
 
 interface FloatingNavigationProps {
   activeTab: NavTab;
@@ -36,6 +37,7 @@ export function FloatingNavigation({
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const keyboardOpen = useIosKeyboardOpen();
 
   const timerRunning =
     activeTimer.status === 'running' || activeTimer.status === 'break_running';
@@ -75,7 +77,13 @@ export function FloatingNavigation({
   const isHomeActive = activeTab === 'today' || activeTab === 'activity';
 
   return (
-    <div className="min-h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)] flex">
+    <div className="min-h-screen min-h-[100dvh] bg-[var(--bg-canvas)] text-[var(--text-primary)] flex">
+      {/* Solid opaque top safe-area shield so content never overlaps or blurs behind iOS Dynamic Island / status bar */}
+      <div
+        aria-hidden="true"
+        className="lg:hidden fixed top-0 inset-x-0 z-40 ios-status-shield bg-[var(--bg-canvas)] pointer-events-none"
+      />
+
       {/* Desktop Compact Premium Navigation Rail */}
       <aside
         aria-label="Primary navigation"
@@ -86,7 +94,6 @@ export function FloatingNavigation({
       >
         <div className="flex-1 flex flex-col justify-between rounded-[32px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-3 [box-shadow:var(--shadow-card)]">
           <div className="space-y-4">
-            {/* Brand mark + expand toggle */}
             <div className="flex items-center justify-between gap-2 px-1 pt-1">
               <button
                 type="button"
@@ -115,7 +122,6 @@ export function FloatingNavigation({
               )}
             </div>
 
-            {/* Prominent Lime Add Habit Action */}
             <motion.button
               whileTap={{ scale: 0.95 }}
               type="button"
@@ -130,7 +136,6 @@ export function FloatingNavigation({
               {railExpanded && <span>Quick Log</span>}
             </motion.button>
 
-            {/* Navigation Items */}
             <nav className="space-y-1.5 pt-1">
               {railItems.map((item) => {
                 const Icon = item.icon;
@@ -184,21 +189,26 @@ export function FloatingNavigation({
         </div>
       </aside>
 
-      {/* Main Content Area */}
+      {/* Main Content Area — single clean safe-top offset, generous bottom clearance above floating dock */}
       <div className="flex-1 min-w-0 flex flex-col">
         {isOffline && (
           <div
             role="status"
-            className="safe-top bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 py-2 text-xs text-[var(--text-secondary)] flex items-center justify-center gap-2"
+            className="safe-top-page lg:pt-2 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 pb-2 text-xs text-[var(--text-secondary)] flex items-center justify-center gap-2"
           >
-            <WifiOff className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+            <WifiOff className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
             <span>Offline mode — everything saves locally on your device.</span>
           </div>
         )}
 
-        {/* Active Focus Floating Banner when timer is running on another screen */}
+        {/* Active Focus Banner positioned cleanly below the status-bar shield */}
         {timerRunning && activeTab !== 'focus' && remainingText && (
-          <div className="sticky top-0 z-30 safe-top px-4 pt-2.5 lg:px-8">
+          <div
+            className={cn(
+              'sticky z-30 px-4 pt-2 lg:px-8',
+              isOffline ? 'top-0' : 'top-[env(safe-area-inset-top,0px)]'
+            )}
+          >
             <button
               type="button"
               onClick={() => onSelectTab('focus')}
@@ -217,16 +227,35 @@ export function FloatingNavigation({
           </div>
         )}
 
-        <main className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-dock-safe lg:pb-10 safe-top">
+        <main
+          className={cn(
+            'flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pb-dock-safe lg:pb-10',
+            isOffline ? 'pt-3 lg:pt-6' : 'safe-top-page lg:pt-6'
+          )}
+        >
           {children}
         </main>
       </div>
 
-      {/* Mobile Floating Pill Bottom Navigation with Prominent Lime Center Button */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 pointer-events-none safe-bottom px-4 pb-3">
+      {/* Bottom fade & home-indicator backing on mobile so scrolled cards never visually collide with the dock */}
+      <div
+        aria-hidden="true"
+        className={cn(
+          'lg:hidden fixed bottom-0 inset-x-0 z-30 pointer-events-none h-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/85 to-transparent transition-opacity duration-150',
+          keyboardOpen && 'opacity-0'
+        )}
+      />
+
+      {/* Mobile Fixed Floating Pill Navigation — GPU-composited to prevent iOS scroll jitter, auto-hides for keyboard */}
+      <div
+        className={cn(
+          'lg:hidden fixed inset-x-0 dock-bottom-anchor z-40 px-3.5 sm:px-4 pointer-events-none transition-[transform,opacity] duration-150 [transform:translate3d(0,0,0)]',
+          keyboardOpen && 'opacity-0 translate-y-24'
+        )}
+      >
         <nav
           aria-label="Mobile navigation"
-          className="pointer-events-auto mx-auto max-w-[420px] rounded-[30px] bg-[var(--dock-bg)] backdrop-blur-xl border border-[var(--dock-border)] px-2 py-2 [box-shadow:var(--shadow-dock)] grid grid-cols-5 items-center"
+          className="pointer-events-auto mx-auto max-w-[420px] rounded-[28px] bg-[var(--dock-bg)] backdrop-blur-xl border border-[var(--dock-border)] px-1.5 py-1.5 [box-shadow:var(--shadow-dock)] grid grid-cols-5 items-center"
         >
           <button
             type="button"
@@ -264,11 +293,11 @@ export function FloatingNavigation({
           {/* Prominent Circular Neon-Lime Add Habit Button */}
           <div className="flex items-center justify-center">
             <motion.button
-              whileTap={{ scale: 0.9 }}
+              whileTap={{ scale: 0.92 }}
               type="button"
               onClick={onOpenAddSheet}
               aria-label="Add Habit"
-              className="flex h-14 w-14 -my-2 items-center justify-center rounded-full bg-[#C6FF63] text-[#101010] shadow-lg ring-4 ring-[var(--bg-canvas)] transition-colors hover:bg-[#d5ff8a]"
+              className="flex h-[50px] w-[50px] items-center justify-center rounded-full bg-[#C6FF63] text-[#101010] shadow-md transition-colors hover:bg-[#d5ff8a]"
             >
               <Plus className="h-6 w-6" strokeWidth={2.75} />
             </motion.button>

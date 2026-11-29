@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: Discipline OS REST & Sync API
+  version: 1.0.0
+  description: >
+    Self-hosted Express + Prisma + PostgreSQL API for Discipline OS.
+    Uses HttpOnly session cookies (`dos_session`) and CSRF double-submit header (`X-CSRF-Token`)
+    for all state-changing routes. Never exposes cross-user data or public registration by default.
+servers:
+  - url: /api/v1
+    description: Same-origin reverse-proxied API (Nginx in prod, Vite proxy in dev)
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: dos_session
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}
+
+    SyncMutation:
+      type: object
+      required: [clientMutationId, entityType, entityId, operation]
+      properties:
+        clientMutationId: { type: string }
+        entityType:
+          type: string
+          enum:
+            - settings
+            - activeTimer
+            - tasks
+            - focusSessions
+            - fitnessLogs
+            - bodyMetrics
+            - englishLogs
+            - vocabulary
+            - ieltsMocks
+            - codingProjects
+            - codingLogs
+            - salesLeads
+            - salesActivities
+            - disciplineLogs
+            - journalEntries
+        entityId: { type: string }
+        operation: { type: string, enum: [upsert, delete] }
+        baseVersion: { type: integer, minimum: 0 }
+        payload: { type: object, additionalProperties: true }
+
+paths:
+  /health:
+    get:
+      summary: Service health check
+      responses:
+        '200':
+          description: Backend healthy
+
+  /auth/login:
+    post:
+      summary: Authenticate owner with email & Argon2id password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                deviceId: { type: string }
+                deviceName: { type: string }
+                platform: { type: string }
+      responses:
+        '200': { description: Authenticated; sets HttpOnly `dos_session` and `dos_csrf` cookies }
+        '401': { description: Invalid credentials }
+        '429': { description: Rate limited or account locked }
+
+  /auth/me:
+    get:
+      summary: Get current authenticated user & session
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Authenticated user and CSRF token }
+        '401': { description: Unauthenticated }
+
+  /auth/logout:
+    post:
+      summary: Revoke current session and clear cookies
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: Logged out }
+
+  /auth/logout-all:
+    post:
+      summary: Revoke all sessions across all devices
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: All sessions revoked }
+
+  /auth/change-password:
+    post:
+      summary: Change password and optionally revoke other sessions
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: Password updated }
+
+  /auth/sessions:
+    get:
+      summary: List active devices and sessions
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Active sessions list }
+
+  /auth/sessions/{sessionId}:
+    delete:
+      summary: Revoke a single session by ID
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Session revoked }
+
+  /sync/push:
+    post:
+      summary: Idempotent transactional batch push from local Dexie mutation queue
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId, mutations]
+              properties:
+                deviceId: { type: string }
+                deviceName: { type: string }
+                platform: { type: string }
+                mutations:
+                  type: array
+                  items: { $ref: '#/components/schemas/SyncMutation' }
+      responses:
+        '200': { description: Per-mutation results (applied, duplicate, merged, conflict) }
+
+  /sync/pull:
+    get:
+      summary: Incremental pull using monotonic server cursor
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: integer, minimum: 0 }
+        - name: deviceId
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500 }
+      responses:
+        '200': { description: Incremental sync events and `nextCursor` }
+
+  /sync/status:
+    get:
+      summary: Device cursors and sync metadata
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Sync status }
+
+  /files/voice:
+    get:
+      summary: List authenticated user's English speaking voice recordings
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Metadata list }
+    post:
+      summary: Upload private voice recording (multipart/form-data field `audio`)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '201': { description: Recording saved privately }
+
+  /files/voice/{id}/download:
+    get:
+      summary: Authenticated private download of audio file
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Audio stream }
+        '404': { description: Not found or not owned by user }
+
+  /backup/export:
+    get:
+      summary: Export full JSON snapshot for authenticated user
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Full JSON backup }
+
+  /analytics/summary:
+    get:
+      summary: Live calculated aggregate metrics from PostgreSQL records
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Live computed totals }

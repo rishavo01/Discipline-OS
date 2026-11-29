@@ -19,10 +19,10 @@ export function DialogContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] transition-opacity duration-150" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-[2px] transition-opacity duration-150" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg max-h-[88dvh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-[24px] bg-[var(--bg-surface)] border border-[var(--border-strong)] p-5 [box-shadow:var(--shadow-sheet)]',
+          'fixed left-1/2 top-1/2 z-[61] w-[calc(100%-2rem)] max-w-lg max-h-[85dvh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-[28px] bg-[var(--bg-surface)] border border-[var(--border-strong)] p-5 [box-shadow:var(--shadow-sheet)]',
           className
         )}
         {...props}

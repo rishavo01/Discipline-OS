@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import type { ActivitySubTab, GrowthCategory, NavTab } from '@/types/domain';
 import { useAppBootstrap, useAppData } from '@/hooks/useAppData';
+import { useCloudSync } from '@/hooks/useCloudSync';
 import { useThemeSync } from '@/hooks/useThemeSync';
 import { FloatingNavigation } from '@/components/premium/FloatingNavigation';
 import { QuickLogSheet } from '@/components/premium/QuickLogSheet';
@@ -59,6 +60,7 @@ function TabFallback() {
 export function App() {
   const { ready, error } = useAppBootstrap();
   const data = useAppData();
+  const sync = useCloudSync();
 
   const [activeTab, setActiveTab] = useState<NavTab>('today');
   const [activitySubTab, setActivitySubTab] = useState<ActivitySubTab>('body');
@@ -68,6 +70,10 @@ export function App() {
   >(undefined);
 
   useThemeSync(data.settings.theme);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [activeTab, activitySubTab]);
 
   if (error) {
     return (
@@ -189,7 +195,9 @@ export function App() {
                 />
               )}
 
-              {activeTab === 'profile' && <ProfileSettingsView settings={data.settings} />}
+              {activeTab === 'profile' && (
+                <ProfileSettingsView settings={data.settings} sync={sync} />
+              )}
             </Suspense>
           </motion.div>
         </AnimatePresence>

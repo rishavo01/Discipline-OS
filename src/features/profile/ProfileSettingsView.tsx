@@ -29,11 +29,15 @@ import { Button } from '@/components/ui/button';
 import { Input, Label, Select } from '@/components/ui/input';
 import { Badge } from '@/components/ui/primitives';
 
+import type { CloudSyncController } from '@/hooks/useCloudSync';
+import { CloudSyncPanel } from '@/features/sync/CloudSyncPanel';
+
 interface ProfileSettingsViewProps {
   settings: AppSettings;
+  sync?: CloudSyncController;
 }
 
-export function ProfileSettingsView({ settings }: ProfileSettingsViewProps) {
+export function ProfileSettingsView({ settings, sync }: ProfileSettingsViewProps) {
   const [userName, setUserName] = useState(settings.userName);
   const [challengeStartDate, setChallengeStartDate] = useState(settings.challengeStartDate);
   const [challengeLength, setChallengeLength] = useState<ChallengeLength>(
@@ -206,6 +210,9 @@ export function ProfileSettingsView({ settings }: ProfileSettingsViewProps) {
           </div>
         </div>
       </BentoCard>
+
+      {/* Cloud Sync, Auth, Devices & Existing Data Migration */}
+      {sync && <CloudSyncPanel sync={sync} />}
 
       {/* Backup Reminder */}
       {needsBackupReminder && (

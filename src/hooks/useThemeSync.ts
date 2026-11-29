@@ -19,6 +19,12 @@ export function useThemeSync(theme: ThemePreference) {
       if (metaTheme) {
         metaTheme.setAttribute('content', isDark ? '#101010' : '#f5f5f2');
       }
+      const statusBarMeta = document.querySelector(
+        'meta[name="apple-mobile-web-app-status-bar-style"]'
+      );
+      if (statusBarMeta) {
+        statusBarMeta.setAttribute('content', isDark ? 'black-translucent' : 'default');
+      }
     };
 
     apply();

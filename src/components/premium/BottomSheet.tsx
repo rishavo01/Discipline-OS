@@ -23,10 +23,10 @@ export function BottomSheet({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[3px] transition-opacity duration-200" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-[3px] transition-opacity duration-200" />
         <DialogPrimitive.Content
           className={cn(
-            'fixed inset-x-0 bottom-0 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 z-50 w-full sm:w-[calc(100%-2rem)] sm:max-w-lg max-h-[88dvh] overflow-y-auto rounded-t-[32px] sm:rounded-[32px] bg-[var(--bg-surface)] border-t sm:border border-[var(--border-strong)] px-5 pt-3 pb-6 sm:p-6 safe-bottom [box-shadow:var(--shadow-sheet)]',
+            'fixed inset-x-0 bottom-0 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 z-[61] w-full sm:w-[calc(100%-2rem)] sm:max-w-lg max-h-[85dvh] overflow-y-auto rounded-t-[32px] sm:rounded-[32px] bg-[var(--bg-surface)] border-t sm:border border-[var(--border-strong)] px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:p-6 [box-shadow:var(--shadow-sheet)]',
             className
           )}
         >

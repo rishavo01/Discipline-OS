@@ -1,0 +1,59 @@
+# Isolated Local Development Docker Compose for Discipline OS
+# Uses dedicated non-conflicting localhost port 5435 for PostgreSQL
+
+services:
+  discipline-os-postgres-dev:
+    image: postgres:16-alpine
+    container_name: discipline-os-postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-discipline_os}
+      POSTGRES_USER: ${POSTGRES_USER:-discipline_os_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-discipline_os_dev_password}
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - discipline-os-pgdata-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-discipline_os_user} -d ${POSTGRES_DB:-discipline_os}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - discipline-os-dev-net
+
+  discipline-os-backend-dev:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: discipline-os-backend-dev
+    restart: unless-stopped
+    depends_on:
+      discipline-os-postgres-dev:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      APP_URL: ${APP_URL:-http://localhost:5173}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-discipline_os_user}:${POSTGRES_PASSWORD:-discipline_os_dev_password}@discipline-os-postgres-dev:5432/${POSTGRES_DB:-discipline_os}?schema=public
+      SESSION_SECRET: ${SESSION_SECRET:-dev_only_replace_in_production_64_hex_chars_minimum}
+      COOKIE_SECURE: "false"
+      COOKIE_SAMESITE: lax
+      STORAGE_DIR: /data/storage
+    ports:
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - discipline-os-storage-dev:/data/storage
+    networks:
+      - discipline-os-dev-net
+
+networks:
+  discipline-os-dev-net:
+    name: discipline-os-dev-net
+    driver: bridge
+
+volumes:
+  discipline-os-pgdata-dev:
+    name: discipline-os-pgdata-dev
+  discipline-os-storage-dev:
+    name: discipline-os-storage-dev
