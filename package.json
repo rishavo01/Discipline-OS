@@ -1,49 +1,25 @@
 {
-  "name": "discipline-os",
+  "name": "discipline-os-monorepo",
+  "version": "1.0.0",
   "private": true,
-  "version": "0.0.0",
-  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "typecheck": "tsc -b",
-    "test": "vitest run",
-    "lint": "oxlint",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@clerk/react": "^6.19.7",
-    "@radix-ui/react-dialog": "^1.3.1",
-    "@radix-ui/react-slot": "^1.5.0",
-    "@radix-ui/react-switch": "^1.4.1",
-    "@radix-ui/react-tabs": "^1.2.1",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "dexie": "^4.4.7",
-    "dexie-react-hooks": "^4.4.0",
-    "lucide-react": "^1.84.0",
-    "motion": "^14.14.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "recharts": "^3.11.3",
-    "tailwind-merge": "^3.7.1",
-    "zod": "^4.6.7"
+    "dev": "node scripts/dev.mjs",
+    "dev:frontend": "npm run dev --workspace=@discipline-os/frontend",
+    "dev:backend": "npm run dev --workspace=@discipline-os/backend",
+    "build": "npm run build --workspace=@discipline-os/shared && npm run build --workspace=@discipline-os/backend && npm run build --workspace=@discipline-os/frontend",
+    "test": "npm run build --workspace=@discipline-os/shared && npm run test --workspace=@discipline-os/frontend && npm run test --workspace=@discipline-os/backend",
+    "lint": "oxlint apps/frontend/src packages/shared/src",
+    "typecheck": "npm run build --workspace=@discipline-os/shared && npm run typecheck --workspace=@discipline-os/backend && npm run typecheck --workspace=@discipline-os/frontend",
+    "db:validate": "npm run prisma:validate --workspace=@discipline-os/backend",
+    "db:generate": "npm run prisma:generate --workspace=@discipline-os/backend",
+    "db:migrate:dev": "npm run prisma:migrate:dev --workspace=@discipline-os/backend",
+    "db:migrate:deploy": "npm run prisma:migrate:deploy --workspace=@discipline-os/backend"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@testing-library/jest-dom": "^8.0.0",
-    "@testing-library/react": "^16.3.3",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "fake-indexeddb": "^6.2.8",
-    "jsdom": "^31.0.1",
-    "oxlint": "^1.94.0",
-    "tailwindcss": "^4.3.5",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.0",
-    "vite-plugin-pwa": "^2.0.0",
-    "vitest": "^5.1.2"
+    "oxlint": "^1.94.0"
   }
 }

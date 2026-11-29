@@ -24,7 +24,7 @@ services:
   discipline-os-backend-dev:
     build:
       context: .
-      dockerfile: server/Dockerfile
+      dockerfile: apps/backend/Dockerfile
     container_name: discipline-os-backend-dev
     restart: unless-stopped
     depends_on:

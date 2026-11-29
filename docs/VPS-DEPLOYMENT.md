@@ -69,6 +69,8 @@ POSTGRES_PASSWORD=<generated-strong-password>
 
 ## Part 3 — Build & Start Isolated Containers
 
+Both `apps/backend/Dockerfile` and `apps/frontend/Dockerfile` build from the monorepo root context (`.`) using the root `package-lock.json` and `@discipline-os/shared`.
+
 ```bash
 cd /opt/discipline-os
 docker compose -f docker-compose.prod.yml up -d --build
@@ -77,7 +79,7 @@ curl -s http://127.0.0.1:4005/api/v1/health
 curl -s http://127.0.0.1:8085/healthz
 ```
 
-`discipline-os-backend` runs `npx prisma migrate deploy` automatically against `discipline-os-postgres`.
+`discipline-os-backend` runs `npx prisma migrate deploy` automatically against `discipline-os-postgres` using `apps/backend/prisma/migrations`.
 
 ---
 
