@@ -39,21 +39,21 @@ function getDatePartsInTz(date: Date, timeZone: string): {
   }
 }
 
-export function formatLocalDate(date: Date, timeZone = DEFAULT_TIMEZONE): string {
+export function formatLocalDate(date: Date, timeZone: string = DEFAULT_TIMEZONE): string {
   const { year, month, day } = getDatePartsInTz(date, timeZone);
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-export function getTodayDate(timeZone = DEFAULT_TIMEZONE, now = new Date()): string {
+export function getTodayDate(timeZone: string = DEFAULT_TIMEZONE, now = new Date()): string {
   return formatLocalDate(now, timeZone);
 }
 
-export function getCurrentTimeHHMM(timeZone = DEFAULT_TIMEZONE, now = new Date()): string {
+export function getCurrentTimeHHMM(timeZone: string = DEFAULT_TIMEZONE, now = new Date()): string {
   const { hour, minute } = getDatePartsInTz(now, timeZone);
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
-export function getGreeting(timeZone = DEFAULT_TIMEZONE, now = new Date()): string {
+export function getGreeting(timeZone: string = DEFAULT_TIMEZONE, now = new Date()): string {
   const { hour } = getDatePartsInTz(now, timeZone);
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';

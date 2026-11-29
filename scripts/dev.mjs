@@ -1,22 +1,24 @@
 import { spawn, spawnSync } from 'node:child_process';
 
-const isWin = process.platform === 'win32';
-const npmCmd = isWin ? 'npm.cmd' : 'npm';
-
 // Ensure @discipline-os/shared is built before launching dev servers
-const sharedBuild = spawnSync(
-  npmCmd,
-  ['run', 'build', '--workspace=@discipline-os/shared'],
-  { stdio: 'inherit', shell: isWin }
-);
+const sharedBuild = spawnSync('npm run build --workspace=@discipline-os/shared', {
+  stdio: 'inherit',
+  shell: true,
+});
 
 if (sharedBuild.status !== 0) {
   process.exit(sharedBuild.status ?? 1);
 }
 
 const children = [
-  spawn(npmCmd, ['run', 'dev:backend'], { stdio: 'inherit', shell: isWin }),
-  spawn(npmCmd, ['run', 'dev:frontend'], { stdio: 'inherit', shell: isWin }),
+  spawn('npm run dev:backend', {
+    stdio: ['ignore', 'inherit', 'inherit'],
+    shell: true,
+  }),
+  spawn('npm run dev:frontend', {
+    stdio: ['ignore', 'inherit', 'inherit'],
+    shell: true,
+  }),
 ];
 
 function shutdown(signal) {
