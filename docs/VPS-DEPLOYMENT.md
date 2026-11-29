@@ -81,6 +81,8 @@ curl -s http://127.0.0.1:8085/healthz
 
 `discipline-os-backend` runs `npx prisma migrate deploy` automatically against `discipline-os-postgres` using `apps/backend/prisma/migrations`.
 
+> **Encoding Safeguard (UTF-8 without BOM)**: Always ensure `apps/backend/prisma/schema.prisma`, `apps/backend/prisma/migrations/migration_lock.toml`, and all `migration.sql` files are saved as **UTF-8 without BOM**. Files containing a UTF-8 BOM (`0xEF 0xBB 0xBF`, commonly added by Windows PowerShell 5.1 `Set-Content -Encoding UTF8`) cause Prisma's TOML/SQL parsers to fail during `prisma migrate deploy`. Never modify already-applied migration SQL logic on production databases.
+
 ---
 
 ## Part 4 — Dedicated Nginx HTTPS Reverse Proxy
