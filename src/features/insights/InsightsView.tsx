@@ -9,19 +9,6 @@ import {
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import type {
   AppSettings,
   BodyMetricEntry,
@@ -43,11 +30,14 @@ import {
   computeStreaks,
   type ActivityDataset,
 } from '@/lib/scoring';
-import { CATEGORY_META, cn, formatMinutes, formatNPR } from '@/lib/utils';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge, EmptyState } from '@/components/ui/primitives';
-import { ConsistencyHeatmap } from '@/components/visuals/ConsistencyHeatmap';
-import { CategoryIcon } from '@/components/visuals/CategoryIcon';
+import { ALL_CATEGORIES, CATEGORY_META, cn, formatMinutes, formatNPR } from '@/lib/utils';
+import { BentoCard } from '@/components/premium/BentoCard';
+import { MetricCard } from '@/components/premium/MetricCard';
+import { WeeklyHeatmap } from '@/components/premium/WeeklyHeatmap';
+import { ActivityChart } from '@/components/premium/ActivityChart';
+import { ProgressRing } from '@/components/premium/ProgressRing';
+import { SegmentedControl } from '@/components/premium/SegmentedControl';
+import { EmptyState } from '@/components/premium/EmptyState';
 
 interface InsightsViewProps {
   today: string;
@@ -89,7 +79,10 @@ export function InsightsView({
   );
 
   const heatmapDays = useMemo(() => {
-    const days = getLastNDays(today, settings.challengeLength === 7 ? 30 : settings.challengeLength);
+    const days = getLastNDays(
+      today,
+      settings.challengeLength === 7 ? 30 : settings.challengeLength
+    );
     return days.map((d) => computeDaySummary(d, dataset));
   }, [today, settings.challengeLength, dataset]);
 
@@ -135,8 +128,18 @@ export function InsightsView({
       })),
     [summaries]
   );
-
   const hasAnyScoreData = summaries.some((s) => s.hasAnyActivity);
+
+  const categoryCompletionRates = useMemo(() => {
+    const activeDays = summaries.filter((s) => s.hasAnyActivity);
+    return ALL_CATEGORIES.map((cat) => {
+      const hit = activeDays.filter(
+        (s) => s.categories[cat].metStandard || s.categories[cat].metMinimum
+      ).length;
+      const pct = activeDays.length > 0 ? Math.round((hit / activeDays.length) * 100) : 0;
+      return { cat, pct, hit, total: activeDays.length };
+    });
+  }, [summaries]);
 
   const studyCodingData = useMemo(
     () =>
@@ -185,7 +188,7 @@ export function InsightsView({
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((m) => ({
           date: formatShortDate(m.date),
-          weight: m.weightKg,
+          weight: m.weightKg as number,
         })),
     [bodyMetrics, rangeDateSet]
   );
@@ -225,55 +228,71 @@ export function InsightsView({
   };
 
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.025em]">Insights &amp; Analytics</h1>
-          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-            Every metric below is calculated strictly from your real logged records.
+          <h1 className="font-display text-[28px] sm:text-[36px] font-extrabold tracking-[-0.03em] leading-tight">
+            Insights &amp; Analytics
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Real performance metrics calculated directly from your logged history.
           </p>
         </div>
 
-        {/* Daily / Weekly / Monthly filter */}
-        <div
-          role="group"
-          aria-label="Analytics timeframe"
-          className="inline-flex rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-1"
-        >
-          {(
-            [
-              { id: 'daily', label: 'Daily (7d)' },
-              { id: 'weekly', label: 'Weekly (30d)' },
-              { id: 'monthly', label: 'Monthly (90d)' },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setRange(f.id)}
-              className={cn(
-                'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-                range === f.id
-                  ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl<RangeFilter>
+          ariaLabel="Analytics timeframe"
+          value={range}
+          onChange={setRange}
+          options={[
+            { id: 'daily', label: '7 Days' },
+            { id: 'weekly', label: '30 Days' },
+            { id: 'monthly', label: '90 Days' },
+          ]}
+        />
       </header>
 
-      {/* Challenge Accountability & Streaks */}
-      <Card>
-        <CardHeader className="flex-wrap">
+      {/* Top Editorial Bento Metrics */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <MetricCard
+          tone="body"
+          label="Current Streak"
+          value={`${streaks.currentStreak}d`}
+          sublabel={`Best ${streaks.bestStreak}d · ${streaks.standardDaysCount} standard`}
+          icon={<Flame className="h-4 w-4" />}
+        />
+        <MetricCard
+          tone="english"
+          label="Weekly Consistency"
+          value={`${weeklyConsistencyPct}%`}
+          sublabel="Last 7 days qualified"
+        />
+        <MetricCard
+          tone="coding"
+          label="30-Day Completion"
+          value={`${monthlyHabitCompletionPct}%`}
+          sublabel={`${streaks.totalActiveDays} active days`}
+        />
+        <MetricCard
+          tone="sales"
+          label="Closed Revenue"
+          value={formatNPR(closedRevenueNpr)}
+          sublabel={`${payingCustomers.length} paying · ${conversionRate}% conv.`}
+        />
+      </div>
+
+      {/* Consistency Heatmap + Challenge Mode */}
+      <BentoCard tone="neutral" className="p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle>Challenge &amp; Consistency System</CardTitle>
+            <h2 className="font-display text-xl font-extrabold tracking-[-0.02em]">
+              Consistency Heatmap
+            </h2>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
               Day {Math.max(1, challengeDay)} of {settings.challengeLength}-day challenge ·{' '}
-              {streaks.standardDaysCount} standard · {streaks.minimumDaysCount} minimum days
+              {streaks.minimumDaysCount} minimum days protected
             </p>
           </div>
+
           <div className="flex items-center gap-1.5">
             {([7, 30, 90] as const).map((len) => (
               <button
@@ -281,9 +300,9 @@ export function InsightsView({
                 type="button"
                 onClick={() => setChallengeLength(len)}
                 className={cn(
-                  'h-8 px-2.5 rounded-lg text-xs font-medium border transition-colors tabular-nums',
+                  'h-9 px-3.5 rounded-full text-xs font-bold border transition-colors tabular-nums',
                   settings.challengeLength === len
-                    ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)]/40 text-[var(--accent-primary)]'
+                    ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-[var(--accent-primary-fg)]'
                     : 'bg-[var(--bg-surface-elevated)] border-[var(--border-hairline)] text-[var(--text-secondary)]'
                 )}
               >
@@ -291,388 +310,240 @@ export function InsightsView({
               </button>
             ))}
           </div>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5">
-              <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                <Flame className="h-3.5 w-3.5 text-[var(--cat-sales)]" />
-                <span>Current / Best Streak</span>
+        </div>
+
+        <WeeklyHeatmap days={heatmapDays} />
+      </BentoCard>
+
+      {/* Category-Specific Circular Progress Rings */}
+      <BentoCard tone="neutral" className="p-6 space-y-4">
+        <h2 className="font-display text-xl font-extrabold tracking-[-0.02em]">
+          Pillar Reliability ({dayCount}d)
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+          {categoryCompletionRates.map(({ cat, pct, hit, total }) => (
+            <div
+              key={cat}
+              className="rounded-3xl bg-[var(--bg-surface-elevated)] p-4 flex flex-col items-center text-center gap-2.5"
+            >
+              <ProgressRing value={pct} size={74} strokeWidth={7} gradient>
+                <span className="font-display text-sm font-extrabold tabular-nums">{pct}%</span>
+              </ProgressRing>
+              <div>
+                <p className="font-display text-sm font-bold">{CATEGORY_META[cat].shortLabel}</p>
+                <p className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                  {hit}/{total} active days
+                </p>
               </div>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">
-                {streaks.currentStreak}d
-                <span className="text-xs font-normal text-[var(--text-tertiary)]">
-                  {' '}
-                  / {streaks.bestStreak}d best
-                </span>
-              </p>
             </div>
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5">
-              <span className="text-xs text-[var(--text-secondary)]">Weekly consistency</span>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">{weeklyConsistencyPct}%</p>
-              <p className="text-[11px] text-[var(--text-tertiary)]">Last 7 days qualified</p>
-            </div>
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5">
-              <span className="text-xs text-[var(--text-secondary)]">Monthly completion</span>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">
-                {monthlyHabitCompletionPct}%
-              </p>
-              <p className="text-[11px] text-[var(--text-tertiary)]">Last 30 days qualified</p>
-            </div>
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5">
-              <span className="text-xs text-[var(--text-secondary)]">Active days logged</span>
-              <p className="mt-1.5 text-xl font-semibold tabular-nums">
-                {streaks.totalActiveDays}
-              </p>
-              <p className="text-[11px] text-[var(--text-tertiary)]">
-                {streaks.graceUsedRecently ? '1-day grace bridge active' : 'Never wiped by 1 miss'}
-              </p>
-            </div>
+          ))}
+        </div>
+      </BentoCard>
+
+      {/* Discipline Score Trend */}
+      <BentoCard tone="neutral" className="p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-xl font-extrabold tracking-[-0.02em]">
+            Discipline Score Trend
+          </h2>
+          <span className="text-xs font-semibold text-[var(--text-secondary)]">0–100 scale</span>
+        </div>
+        {!hasAnyScoreData ? (
+          <EmptyState
+            icon={<BarChart3 className="h-5 w-5" />}
+            title="Start logging to unlock your score curve"
+            description="Complete a focus session, workout, English drill, or pharmacy call to plot real daily scores."
+          />
+        ) : (
+          <ActivityChart
+            data={scoreTrendData}
+            xKey="date"
+            variant="area"
+            yDomain={[0, 100]}
+            series={[{ dataKey: 'score', name: 'Discipline Score', color: 'var(--accent-primary)' }]}
+          />
+        )}
+      </BentoCard>
+
+      {/* Charts Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <BentoCard tone="neutral" className="p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-extrabold">English &amp; Coding Hours</h2>
+            <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+              {totalEnglishHours.toFixed(1)}h · {totalCodingHours.toFixed(1)}h
+            </span>
           </div>
-
-          <ConsistencyHeatmap days={heatmapDays} />
-        </CardContent>
-      </Card>
-
-      {/* Daily Discipline Score Trend */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Daily Discipline Score ({dayCount} Days)</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {!hasAnyScoreData ? (
+          {totalEnglishHours === 0 && totalCodingHours === 0 ? (
             <EmptyState
-              icon={<BarChart3 className="h-5 w-5" />}
-              title="No discipline scores recorded yet"
-              description="Complete tasks, log a workout, practice English, ship MeroPharma code, or check in screen time to build your real trendline."
+              icon={<TrendingUp className="h-5 w-5" />}
+              title="No English or Coding hours yet"
+              description="Log IELTS practice or MeroPharma coding sprints to compare deep work."
             />
           ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={scoreTrendData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis domain={[0, 100]} tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} width={32} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-strong)',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="score"
-                    name="Score"
-                    stroke="var(--accent-primary)"
-                    strokeWidth={2.5}
-                    fill="var(--accent-primary)"
-                    fillOpacity={0.14}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <ActivityChart
+              data={studyCodingData}
+              xKey="date"
+              variant="bar"
+              series={[
+                { dataKey: 'englishHrs', name: 'English (h)', color: 'var(--cat-english)' },
+                { dataKey: 'codingHrs', name: 'Coding (h)', color: 'var(--cat-coding)' },
+              ]}
+            />
           )}
-        </CardContent>
-      </Card>
+        </BentoCard>
 
-      {/* English & Coding Hours + Running & Weight */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>English &amp; Coding Hours</CardTitle>
-            <span className="text-xs text-[var(--text-secondary)] tabular-nums">
-              Eng {totalEnglishHours.toFixed(1)}h · Code {totalCodingHours.toFixed(1)}h
+        <BentoCard tone="neutral" className="p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-extrabold">Running Distance</h2>
+            <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+              {totalRunKm.toFixed(1)} km
             </span>
-          </CardHeader>
-          <CardContent>
-            {totalEnglishHours === 0 && totalCodingHours === 0 ? (
-              <EmptyState
-                icon={<TrendingUp className="h-5 w-5" />}
-                title="No English or Coding hours yet"
-                description="Log IELTS sessions, MeroPharma coding sprints, or Focus timer blocks to compare output hours."
-              />
-            ) : (
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={studyCodingData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} width={30} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-surface)',
-                        borderColor: 'var(--border-strong)',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="englishHrs" name="English (h)" fill="var(--cat-english)" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="codingHrs" name="Coding (h)" fill="var(--cat-coding)" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          </div>
+          {totalRunKm === 0 ? (
+            <EmptyState
+              icon={<Activity className="h-5 w-5" />}
+              title="No runs logged yet"
+              description="Record outdoor runs in Body to visualize your distance progression."
+            />
+          ) : (
+            <ActivityChart
+              data={runningData}
+              xKey="date"
+              variant="bar"
+              series={[{ dataKey: 'km', name: 'Distance (km)', color: 'var(--cat-body)' }]}
+            />
+          )}
+        </BentoCard>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Running Distance (km)</CardTitle>
-            <span className="text-xs text-[var(--text-secondary)] tabular-nums">
-              {totalRunKm.toFixed(1)} km total
+        <BentoCard tone="neutral" className="p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-extrabold">Pharmacy Outreach</h2>
+            <span className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">
+              {totalOutreach} touches
             </span>
-          </CardHeader>
-          <CardContent>
-            {totalRunKm === 0 ? (
-              <EmptyState
-                icon={<Activity className="h-5 w-5" />}
-                title="No runs logged in this period"
-                description="Log outdoor runs in the Body module to track mileage growth over time."
-              />
-            ) : (
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={runningData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} width={30} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-surface)',
-                        borderColor: 'var(--border-strong)',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="km" name="Distance (km)" fill="var(--cat-body)" radius={[5, 5, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          </div>
+          {totalOutreach === 0 ? (
+            <EmptyState
+              icon={<Briefcase className="h-5 w-5" />}
+              title="No outreach logged yet"
+              description="Contact pharmacy owners in Sales CRM to track pipeline momentum."
+            />
+          ) : (
+            <ActivityChart
+              data={outreachData}
+              xKey="date"
+              variant="bar"
+              series={[{ dataKey: 'outreach', name: 'Contacts', color: 'var(--cat-sales)' }]}
+            />
+          )}
+        </BentoCard>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Sales Outreach &amp; Revenue</CardTitle>
-            <span className="text-xs text-[var(--accent-primary)] font-medium tabular-nums">
-              {formatNPR(closedRevenueNpr)} · {conversionRate}% conv.
-            </span>
-          </CardHeader>
-          <CardContent>
-            {totalOutreach === 0 ? (
-              <EmptyState
-                icon={<Briefcase className="h-5 w-5" />}
-                title="No pharmacy outreach logged yet"
-                description="Log calls, demos, and conversions in Sales to visualize outreach momentum and NPR revenue."
-              />
-            ) : (
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={outreachData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} width={28} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-surface)',
-                        borderColor: 'var(--border-strong)',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="outreach" name="Contacts" fill="var(--cat-sales)" radius={[5, 5, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Instagram Reels Usage (min)</CardTitle>
-            <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+        <BentoCard tone="neutral" className="p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-extrabold">Instagram Reels Usage</h2>
+            <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
               Limit {settings.dailyTargets.standard.screenTimeLimitMinutes}m/day
             </span>
-          </CardHeader>
-          <CardContent>
-            {!hasSocialData ? (
-              <EmptyState
-                icon={<ShieldAlert className="h-5 w-5" />}
-                title="No screen-time check-ins in this period"
-                description="Enter your daily Instagram Reels minutes in Digital Discipline to track reduction."
-              />
-            ) : (
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={socialData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} width={30} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'var(--bg-surface)',
-                        borderColor: 'var(--border-strong)',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="reels" name="Reels (min)" fill="var(--cat-discipline)" radius={[5, 5, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          </div>
+          {!hasSocialData ? (
+            <EmptyState
+              icon={<ShieldAlert className="h-5 w-5" />}
+              title="No Reels check-ins logged"
+              description="Log daily screen-time minutes in Digital Discipline to track reduction."
+            />
+          ) : (
+            <ActivityChart
+              data={socialData}
+              xKey="date"
+              variant="bar"
+              series={[{ dataKey: 'reels', name: 'Reels (min)', color: 'var(--cat-discipline)' }]}
+            />
+          )}
+        </BentoCard>
       </div>
 
-      {/* Weight Trend */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Weight Trend</CardTitle>
-          {settings.targetWeightKg && (
-            <Badge tone="body">Target {settings.targetWeightKg} kg</Badge>
-          )}
-        </CardHeader>
-        <CardContent>
+      {/* Weight Trend + Personal Bests + Missed Habits */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <BentoCard tone="neutral" className="lg:col-span-6 p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-extrabold">Weight Trajectory</h2>
+            {settings.targetWeightKg && (
+              <span className="text-xs font-bold text-[var(--accent-primary)]">
+                Target {settings.targetWeightKg} kg
+              </span>
+            )}
+          </div>
           {weightData.length === 0 ? (
             <EmptyState
               icon={<Scale className="h-5 w-5" />}
-              title="No weight entries in this period"
-              description="Record weight check-ins in Body & Fitness to chart your long-term trajectory."
+              title="No weight entries yet"
+              description="Record weight check-ins in Body to track long-term progress."
             />
           ) : (
-            <div className="h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={weightData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis domain={['auto', 'auto']} tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }} axisLine={false} tickLine={false} width={36} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'var(--bg-surface)',
-                      borderColor: 'var(--border-strong)',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="weight"
-                    name="Weight (kg)"
-                    stroke="var(--cat-body)"
-                    strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: 'var(--cat-body)' }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+            <ActivityChart
+              data={weightData}
+              xKey="date"
+              variant="line"
+              series={[{ dataKey: 'weight', name: 'Weight (kg)', color: 'var(--cat-body)' }]}
+            />
+          )}
+        </BentoCard>
+
+        <BentoCard tone="neutral" className="lg:col-span-6 p-6 space-y-5">
+          <div className="flex items-center gap-2">
+            <Award className="h-5 w-5 text-[var(--accent-primary)]" />
+            <h2 className="font-display text-lg font-extrabold">Personal Bests</h2>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {[
+              { label: 'Top Score', val: `${personalBests.highestDisciplineScore}/100` },
+              { label: 'Best Streak', val: `${personalBests.bestStreakDays}d` },
+              { label: 'Longest Run', val: `${personalBests.longestRunKm.toFixed(1)} km` },
+              { label: 'Top Focus', val: formatMinutes(personalBests.longestDailyFocusMinutes) },
+              {
+                label: 'Top IELTS',
+                val:
+                  personalBests.highestIeltsBand !== null
+                    ? `Band ${personalBests.highestIeltsBand.toFixed(1)}`
+                    : '—',
+              },
+              {
+                label: 'Top Deal',
+                val:
+                  personalBests.largestDealNpr > 0
+                    ? formatNPR(personalBests.largestDealNpr)
+                    : '—',
+              },
+            ].map((rec) => (
+              <div
+                key={rec.label}
+                className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5"
+              >
+                <p className="text-[11px] font-medium text-[var(--text-secondary)]">{rec.label}</p>
+                <p className="mt-1 font-display text-base font-extrabold tabular-nums truncate">
+                  {rec.val}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {missedHabits.length > 0 && (
+            <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2.5">
+              <p className="text-xs font-bold text-[var(--text-secondary)]">
+                Most Missed Pillars ({dayCount}d)
+              </p>
+              {missedHabits.slice(0, 3).map((item) => (
+                <div key={item.category} className="flex items-center justify-between text-xs">
+                  <span className="font-semibold">{CATEGORY_META[item.category].label}</span>
+                  <span className="tabular-nums text-[var(--text-secondary)]">
+                    {item.completionRate}% hit · {item.missedDays} missed
+                  </span>
+                </div>
+              ))}
             </div>
           )}
-        </CardContent>
-      </Card>
-
-      {/* Missed Habit Analysis + Personal Bests */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <Card className="lg:col-span-6">
-          <CardHeader>
-            <CardTitle>Missed Habit Analysis</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {missedHabits.length === 0 ? (
-              <p className="text-xs text-[var(--text-secondary)]">
-                Once you log at least one active day, Discipline OS will highlight which of your
-                five pillars is missed most frequently.
-              </p>
-            ) : (
-              <ul className="space-y-3">
-                {missedHabits.map((item) => {
-                  const meta = CATEGORY_META[item.category];
-                  return (
-                    <li key={item.category} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="flex items-center gap-2 font-medium">
-                          <CategoryIcon
-                            category={item.category}
-                            className={cn('h-3.5 w-3.5', meta.textClass)}
-                          />
-                          {meta.label}
-                        </span>
-                        <span className="tabular-nums text-[var(--text-secondary)]">
-                          {item.completionRate}% hit · {item.missedDays} missed
-                        </span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-[var(--bg-surface-elevated)] overflow-hidden">
-                        <div
-                          className="h-full rounded-full origin-left"
-                          style={{
-                            backgroundColor: meta.accentVar,
-                            transform: `scaleX(${item.completionRate / 100})`,
-                          }}
-                        />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Award className="h-4 w-4 text-[var(--accent-primary)]" />
-              Personal Best Records
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3">
-                <p className="text-[11px] text-[var(--text-tertiary)]">Top Daily Score</p>
-                <p className="mt-1 text-lg font-semibold tabular-nums">
-                  {personalBests.highestDisciplineScore}/100
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3">
-                <p className="text-[11px] text-[var(--text-tertiary)]">Best Streak</p>
-                <p className="mt-1 text-lg font-semibold tabular-nums">
-                  {personalBests.bestStreakDays}d
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3">
-                <p className="text-[11px] text-[var(--text-tertiary)]">Longest Run</p>
-                <p className="mt-1 text-lg font-semibold tabular-nums">
-                  {personalBests.longestRunKm.toFixed(1)} km
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3">
-                <p className="text-[11px] text-[var(--text-tertiary)]">Top Daily Focus</p>
-                <p className="mt-1 text-lg font-semibold tabular-nums">
-                  {formatMinutes(personalBests.longestDailyFocusMinutes)}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3">
-                <p className="text-[11px] text-[var(--text-tertiary)]">Top IELTS Mock</p>
-                <p className="mt-1 text-lg font-semibold tabular-nums">
-                  {personalBests.highestIeltsBand !== null
-                    ? `Band ${personalBests.highestIeltsBand.toFixed(1)}`
-                    : '—'}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3">
-                <p className="text-[11px] text-[var(--text-tertiary)]">Largest Deal</p>
-                <p className="mt-1 text-sm font-semibold tabular-nums truncate">
-                  {personalBests.largestDealNpr > 0
-                    ? formatNPR(personalBests.largestDealNpr)
-                    : '—'}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        </BentoCard>
       </div>
     </div>
   );

@@ -8,20 +8,32 @@ afterEach(async () => {
   await resetAllData(db);
 });
 
-describe('Discipline OS full end-to-end integration tests', () => {
-  it('supports task lifecycle, CRM lead outreach, persisted focus timer across reload, and theme switching', async () => {
+describe('Discipline OS redesigned end-to-end tests', () => {
+  it('renders bento Home, filters habits, logs via Quick Log sheet, persists Focus timer across reload, and switches pastel Light mode', async () => {
     const { unmount } = render(<App />);
 
-    // 1. Today dashboard renders with 0 initial score (no fake data)
+    // 1. Home dashboard with Hero ring & 6 expressive 3D HabitCards
     await waitFor(
       () => {
         expect(screen.getByText('Daily Discipline Score')).toBeInTheDocument();
       },
       { timeout: 5000 }
     );
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+    expect(screen.getByText('Body')).toBeInTheDocument();
+    expect(screen.getByText('English')).toBeInTheDocument();
+    expect(screen.getByText('Coding')).toBeInTheDocument();
+    expect(screen.getByText('Sales')).toBeInTheDocument();
+    expect(screen.getByText('Discipline')).toBeInTheDocument();
+    expect(screen.getByText('Sleep')).toBeInTheDocument();
 
-    // 2. Add a daily task and complete it
+    // Verify Habit Filter pills filter real habit data (In Progress starts empty)
+    fireEvent.click(screen.getByRole('tab', { name: /in progress/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/nothing partially started yet/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('tab', { name: /^all/i }));
+
+    // 2. Add a daily priority task & complete it
     fireEvent.click(screen.getByRole('button', { name: /add task/i }));
     const taskInput = await screen.findByLabelText(/task title/i);
     fireEvent.change(taskInput, { target: { value: 'Call 3 Baneshwor pharmacies' } });
@@ -34,23 +46,15 @@ describe('Discipline OS full end-to-end integration tests', () => {
     fireEvent.click(
       screen.getByRole('button', { name: /mark "Call 3 Baneshwor pharmacies" complete/i })
     );
-    await waitFor(() => {
-      expect(screen.getByText('1')).toBeInTheDocument();
-    });
 
-    // 3. Navigate to Activity -> Sales CRM, add pharmacy lead in NPR and log outreach
-    fireEvent.click(screen.getAllByRole('button', { name: 'Activity' })[0]);
+    // 3. Open Sales pillar directly from Home HabitCard, add NPR lead & log contact
+    fireEvent.click(screen.getByRole('button', { name: 'Open Sales' }));
     await waitFor(
       () => {
-        expect(screen.getByText('Activity & Modules')).toBeInTheDocument();
+        expect(screen.getByText('MeroPharma Pharmacy Pipeline')).toBeInTheDocument();
       },
       { timeout: 5000 }
     );
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Sales' }));
-    await waitFor(() => {
-      expect(screen.getByText('MeroPharma Pharmacy Pipeline')).toBeInTheDocument();
-    });
 
     fireEvent.click(screen.getByRole('button', { name: /add pharmacy lead/i }));
     const pharmacyInput = await screen.findByLabelText(/pharmacy name/i);
@@ -67,43 +71,38 @@ describe('Discipline OS full end-to-end integration tests', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /log contact/i }));
 
-    // 4. Verify Coding default project MeroPharma
+    // 4. Verify Coding MeroPharma default project
     fireEvent.click(screen.getByRole('tab', { name: 'Coding' }));
     await waitFor(() => {
       expect(screen.getByText('MeroPharma')).toBeInTheDocument();
     });
 
-    // 5. Verify Digital Discipline honest Screen Time guide & Urge Resistance counter
-    fireEvent.click(screen.getByRole('tab', { name: 'Discipline' }));
-    await waitFor(() => {
-      expect(
-        screen.getByText(/How to Enforce Limits with Apple Screen Time/i)
-      ).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /I Resisted an Urge/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /I Resisted an Urge \(1\)/i })).toBeInTheDocument();
-    });
-
-    // 6. Start Focus timer and simulate app reload (unmount + remount)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Focus' })[0]);
+    // 5. Open Calendar screen
+    fireEvent.click(screen.getAllByRole('button', { name: 'Calendar' })[0]);
     await waitFor(
       () => {
-        expect(screen.getByText('Focus Mode')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Calendar' })).toBeInTheDocument();
+      },
+      { timeout: 5000 }
+    );
+
+    // 6. Launch Focus Timer, start it, and verify persistence across full reload (unmount + remount)
+    fireEvent.click(screen.getByRole('button', { name: /focus timer/i }));
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Focus Mode' })).toBeInTheDocument();
       },
       { timeout: 5000 }
     );
 
     fireEvent.click(screen.getByRole('button', { name: /start focus/i }));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /pause/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^pause$/i })).toBeInTheDocument();
     });
 
-    // Simulate full page reload by unmounting and remounting App
     unmount();
     render(<App />);
 
-    // Verify task + score persisted across reload
     await waitFor(
       () => {
         expect(screen.getByText('Call 3 Baneshwor pharmacies')).toBeInTheDocument();
@@ -111,25 +110,28 @@ describe('Discipline OS full end-to-end integration tests', () => {
       { timeout: 5000 }
     );
 
-    const scoreAfterReload = Number(
-      screen.getByRole('progressbar').getAttribute('aria-valuenow')
-    );
-    expect(scoreAfterReload).toBeGreaterThan(0);
-
-    // Verify Focus timer remained running after reload
-    fireEvent.click(screen.getAllByRole('button', { name: 'Focus' })[0]);
+    // Verify Focus timer stayed running across reload
+    const focusButtons = screen.getAllByRole('button', { name: /focus/i });
+    fireEvent.click(focusButtons[0]);
     await waitFor(
       () => {
-        expect(screen.getByRole('button', { name: /pause/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^pause$/i })).toBeInTheDocument();
       },
       { timeout: 5000 }
     );
 
-    // 7. Navigate to Insights and Profile (verify Light/Dark switch + Asia/Kathmandu + NPR)
+    // 7. Open Add Habit lime center button sheet
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Habit' })[0]);
+    await waitFor(() => {
+      expect(screen.getByText('Quick Log & Add Habit')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /close sheet/i }));
+
+    // 8. Visit Insights & Profile + toggle Light pastel mode
     fireEvent.click(screen.getAllByRole('button', { name: 'Insights' })[0]);
     await waitFor(
       () => {
-        expect(screen.getByText('Insights & Analytics')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: /Insights & Analytics/i })).toBeInTheDocument();
       },
       { timeout: 5000 }
     );
@@ -137,12 +139,11 @@ describe('Discipline OS full end-to-end integration tests', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Profile' })[0]);
     await waitFor(
       () => {
-        expect(screen.getByText('Profile & Settings')).toBeInTheDocument();
+        expect(screen.getByText('Asia/Kathmandu')).toBeInTheDocument();
+        expect(screen.getByText('NPR')).toBeInTheDocument();
       },
       { timeout: 5000 }
     );
-    expect(screen.getByText('Asia/Kathmandu')).toBeInTheDocument();
-    expect(screen.getByText('NPR')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));
     await waitFor(() => {

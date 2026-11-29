@@ -4,22 +4,22 @@ import {
   BookMarked,
   Calendar,
   Check,
-  CheckCircle2,
   Circle,
   Clock,
-  Flame,
   Pencil,
+  Phone,
   Play,
   Plus,
   Star,
   Trash2,
-  Trophy,
 } from 'lucide-react';
 import type {
   ActivitySubTab,
   AppSettings,
+  BodyMetricEntry,
   GrowthCategory,
   JournalEntry,
+  SalesLead,
   TaskItem,
 } from '@/types/domain';
 import { db } from '@/db/database';
@@ -29,43 +29,57 @@ import {
   formatShortDate,
   getChallengeDay,
   getGreeting,
+  getLastNDays,
 } from '@/lib/dates';
 import { computeDaySummary, computeStreaks, type ActivityDataset } from '@/lib/scoring';
 import {
   ALL_CATEGORIES,
+  CATEGORY_ILLUSTRATION,
   CATEGORY_META,
   cn,
   createId,
   formatMinutes,
+  formatNPR,
 } from '@/lib/utils';
+import { BentoCard } from '@/components/premium/BentoCard';
+import { DisciplineHero } from '@/components/premium/DisciplineHero';
+import { HabitCard } from '@/components/premium/HabitCard';
+import { SegmentedControl } from '@/components/premium/SegmentedControl';
+import { WeeklyHeatmap } from '@/components/premium/WeeklyHeatmap';
+import { BottomSheet } from '@/components/premium/BottomSheet';
+import { EmptyState } from '@/components/premium/EmptyState';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
-import { Badge, EmptyState } from '@/components/ui/primitives';
-import { ProgressRing } from '@/components/visuals/ProgressRing';
-import { CategoryIcon } from '@/components/visuals/CategoryIcon';
 
 interface TodayDashboardProps {
   today: string;
   settings: AppSettings;
   tasks: TaskItem[];
+  bodyMetrics: BodyMetricEntry[];
+  salesLeads: SalesLead[];
   journalEntries: JournalEntry[];
   dataset: ActivityDataset;
   onQuickFocus: (category?: GrowthCategory) => void;
   onOpenModule: (subTab: ActivitySubTab) => void;
+  onOpenProfile: () => void;
 }
+
+type HabitFilter = 'all' | 'in_progress' | 'completed' | 'remaining';
 
 export function TodayDashboard({
   today,
   settings,
   tasks,
+  bodyMetrics,
+  salesLeads,
   journalEntries,
   dataset,
   onQuickFocus,
   onOpenModule,
+  onOpenProfile,
 }: TodayDashboardProps) {
-  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [habitFilter, setHabitFilter] = useState<HabitFilter>('all');
+  const [taskSheetOpen, setTaskSheetOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [taskTitle, setTaskTitle] = useState('');
   const [taskCategory, setTaskCategory] = useState<GrowthCategory>('coding');
@@ -79,27 +93,169 @@ export function TodayDashboard({
   const daySummary = useMemo(() => computeDaySummary(today, dataset), [today, dataset]);
   const streaks = useMemo(() => computeStreaks(today, dataset), [today, dataset]);
 
+  const weeklySummaries = useMemo(
+    () => getLastNDays(today, 7).map((d) => computeDaySummary(d, dataset)),
+    [today, dataset]
+  );
+
+  const todayMetric = useMemo(
+    () => bodyMetrics.find((m) => m.date === today),
+    [bodyMetrics, today]
+  );
+
   const todayTasks = useMemo(
     () =>
       tasks
         .filter((t) => t.date === today)
-        .sort((a, b) => Number(a.completed) - Number(b.completed) || Number(b.important) - Number(a.important)),
+        .sort(
+          (a, b) =>
+            Number(a.completed) - Number(b.completed) ||
+            Number(b.important) - Number(a.important)
+        ),
     [tasks, today]
   );
 
-  const upcomingImportantTasks = useMemo(
+  const upcomingFollowUps = useMemo(
     () =>
-      tasks
-        .filter((t) => !t.completed && t.important && t.date > today)
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .slice(0, 5),
-    [tasks, today]
+      salesLeads
+        .filter(
+          (l) =>
+            l.followUpDate &&
+            l.stage !== 'paying_customer' &&
+            l.stage !== 'lost'
+        )
+        .sort((a, b) => a.followUpDate.localeCompare(b.followUpDate))
+        .slice(0, 4),
+    [salesLeads]
   );
 
   const todayJournal = useMemo(
     () => journalEntries.find((j) => j.date === today),
     [journalEntries, today]
   );
+
+  // Build expressive Habit Cards from real stored data (5 core pillars + Sleep)
+  const habitCards = useMemo(() => {
+    const sleepHrs = todayMetric?.sleepHours ?? 0;
+    const sleepGoal = settings.dailySleepGoalHours;
+    const sleepPct = Math.min(100, Math.round((sleepHrs / Math.max(1, sleepGoal)) * 100));
+    const sleepDone = sleepHrs >= sleepGoal;
+    const sleepStarted = sleepHrs > 0;
+
+    const coreCards = ALL_CATEGORIES.map((cat) => {
+      const stat = daySummary.categories[cat];
+      const pct = Math.min(100, Math.round((stat.score / 20) * 100));
+      const completed = stat.metStandard;
+      const inProgress = !completed && (stat.logged || stat.score > 0);
+
+      const titleMap: Record<GrowthCategory, string> = {
+        body: 'Body',
+        english: 'English',
+        coding: 'Coding',
+        sales: 'Sales',
+        discipline: 'Discipline',
+      };
+
+      const targetLabel =
+        cat === 'body'
+          ? stat.isRestDay
+            ? 'Scheduled rest day'
+            : `Goal ${stat.standardTarget} min`
+          : cat === 'sales'
+            ? `Goal ${stat.standardTarget} leads`
+            : cat === 'discipline'
+              ? `Max ${stat.standardTarget}m Reels`
+              : `Goal ${stat.standardTarget} min`;
+
+      const progressLabel =
+        cat === 'discipline'
+          ? stat.logged
+            ? `${stat.actual}m Reels`
+            : 'Check-in open'
+          : cat === 'body' && stat.isRestDay
+            ? stat.actual > 0
+              ? `${stat.actual}m active`
+              : 'Rest protected'
+            : cat === 'sales'
+              ? `${stat.actual}/${stat.standardTarget} outreach`
+              : `${stat.actual}/${stat.standardTarget}m`;
+
+      const actionLabel =
+        cat === 'coding' || cat === 'english' ? 'Focus' : 'Log';
+
+      return {
+        id: cat,
+        tone: cat,
+        title: titleMap[cat],
+        targetLabel,
+        progressLabel,
+        percent: pct,
+        illustrationSrc: CATEGORY_ILLUSTRATION[cat],
+        illustrationAlt: `${titleMap[cat]} 3D character illustration`,
+        completed,
+        inProgress,
+        actionLabel,
+        onOpen: () => onOpenModule(cat),
+        onQuickAction: () =>
+          cat === 'coding' || cat === 'english' ? onQuickFocus(cat) : onOpenModule(cat),
+      };
+    });
+
+    const sleepCard = {
+      id: 'sleep',
+      tone: 'sleep' as const,
+      title: 'Sleep',
+      targetLabel: `Goal ${sleepGoal} hrs`,
+      progressLabel: sleepStarted ? `${sleepHrs}h logged` : 'Log last night',
+      percent: sleepPct,
+      illustrationSrc: CATEGORY_ILLUSTRATION.sleep,
+      illustrationAlt: 'Sleep rest 3D character illustration',
+      completed: sleepDone,
+      inProgress: !sleepDone && sleepStarted,
+      actionLabel: 'Log',
+      onOpen: () => onOpenModule('body'),
+      onQuickAction: () => onOpenModule('body'),
+    };
+
+    return [...coreCards, sleepCard];
+  }, [daySummary, todayMetric, settings.dailySleepGoalHours, onOpenModule, onQuickFocus]);
+
+  const completedCoreCount = ALL_CATEGORIES.filter(
+    (c) => daySummary.categories[c].metStandard
+  ).length;
+
+  const filterCounts = useMemo(
+    () => ({
+      all: habitCards.length,
+      in_progress: habitCards.filter((h) => h.inProgress).length,
+      completed: habitCards.filter((h) => h.completed).length,
+      remaining: habitCards.filter((h) => !h.completed).length,
+    }),
+    [habitCards]
+  );
+
+  const visibleHabits = useMemo(() => {
+    if (habitFilter === 'completed') return habitCards.filter((h) => h.completed);
+    if (habitFilter === 'in_progress') return habitCards.filter((h) => h.inProgress);
+    if (habitFilter === 'remaining') return habitCards.filter((h) => !h.completed);
+    return habitCards;
+  }, [habitCards, habitFilter]);
+
+  const heroStatusLabel =
+    daySummary.status === 'standard'
+      ? 'Standard day complete'
+      : daySummary.status === 'minimum'
+        ? 'Minimum day locked'
+        : daySummary.status === 'partial'
+          ? 'Momentum building'
+          : `Day ${Math.max(1, challengeDay)} ready`;
+
+  const motivationLine =
+    daySummary.totalScore >= 85
+      ? 'Elite consistency today. Finish strong and protect your sleep.'
+      : daySummary.totalScore >= 40
+        ? 'Strong rhythm underway — close the remaining rings one block at a time.'
+        : 'Start with one focused 25-minute block. Momentum follows action.';
 
   const openAddTask = () => {
     setEditingTask(null);
@@ -108,7 +264,7 @@ export function TodayDashboard({
     setTaskDate(today);
     setTaskImportant(false);
     setTaskNotes('');
-    setTaskModalOpen(true);
+    setTaskSheetOpen(true);
   };
 
   const openEditTask = (task: TaskItem) => {
@@ -118,7 +274,7 @@ export function TodayDashboard({
     setTaskDate(task.date);
     setTaskImportant(task.important);
     setTaskNotes(task.notes);
-    setTaskModalOpen(true);
+    setTaskSheetOpen(true);
   };
 
   const handleSaveTask = async (e: React.FormEvent) => {
@@ -147,7 +303,7 @@ export function TodayDashboard({
         createdAt: new Date().toISOString(),
       });
     }
-    setTaskModalOpen(false);
+    setTaskSheetOpen(false);
   };
 
   const toggleTaskComplete = async (task: TaskItem) => {
@@ -158,266 +314,154 @@ export function TodayDashboard({
     });
   };
 
-  const rescheduleTomorrow = async (task: TaskItem) => {
-    await db.tasks.update(task.id, { date: addDays(task.date, 1) });
-  };
-
-  const deleteTask = async (id: string) => {
-    await db.tasks.delete(id);
-  };
-
-  const statusBadge = () => {
-    if (daySummary.status === 'standard') {
-      return <Badge tone="emerald">Standard day complete</Badge>;
-    }
-    if (daySummary.status === 'minimum') {
-      return <Badge tone="body">Minimum day complete</Badge>;
-    }
-    if (daySummary.status === 'partial') {
-      return <Badge tone="neutral">In progress</Badge>;
-    }
-    return <Badge tone="neutral">Ready to start</Badge>;
-  };
-
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-[var(--text-secondary)]">
-            {formatDisplayDate(today)}
-          </p>
-          <h1 className="mt-1 text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-[var(--text-primary)] leading-tight">
+    <div className="space-y-6">
+      {/* Editorial Greeting Header */}
+      <header className="flex items-center justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-[var(--text-secondary)]">
+            <span>{formatDisplayDate(today)}</span>
+            <span className="inline-flex items-center rounded-full bg-[var(--accent-primary-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--accent-primary)] tabular-nums">
+              Day {Math.max(1, challengeDay)} of {settings.challengeLength}
+            </span>
+          </div>
+          <h1 className="font-display text-[28px] sm:text-[34px] lg:text-[38px] font-extrabold tracking-[-0.03em] leading-[1.1] text-[var(--text-primary)]">
             {greeting}
             {settings.userName ? `, ${settings.userName}` : ''}
           </h1>
+          <p className="text-[13px] sm:text-sm text-[var(--text-secondary)]">
+            Small disciplined blocks compound into extraordinary output.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge tone="emerald" className="h-8 px-3 text-xs">
-            {challengeDay > 0
-              ? `Day ${challengeDay} of ${settings.challengeLength}`
-              : 'Challenge starts soon'}
-          </Badge>
-          <Button size="sm" onClick={() => onQuickFocus('coding')}>
-            <Play className="h-3.5 w-3.5 fill-current" />
-            Focus
-          </Button>
-        </div>
+
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          aria-label="Open profile settings"
+          className="shrink-0 h-13 w-13 sm:h-14 sm:w-14 rounded-full overflow-hidden ring-2 ring-[var(--border-strong)] hover:ring-[var(--accent-primary)] transition-colors bg-[#1B1B1B]"
+        >
+          <img
+            src="/illustrations/profile-avatar.jpg"
+            alt="Profile avatar"
+            className="h-full w-full object-cover"
+          />
+        </button>
       </header>
 
-      {/* Hero Score + Key Metrics */}
-      <section className="grid grid-cols-1 md:grid-cols-12 gap-4">
-        <Card className="md:col-span-7 p-5">
-          <div className="flex flex-col sm:flex-row items-center gap-6">
-            <ProgressRing
-              value={daySummary.totalScore}
-              size={156}
-              strokeWidth={13}
-              ariaLabel={`Daily discipline score ${daySummary.totalScore} out of 100`}
-            >
-              <span className="text-4xl font-bold tracking-[-0.03em] tabular-nums">
-                {daySummary.totalScore}
-              </span>
-              <span className="text-xs font-medium text-[var(--text-secondary)] mt-0.5">
-                of 100
-              </span>
-            </ProgressRing>
+      {/* Main Adaptive Bento Layout (Desktop: Main 8 cols + Contextual Right Rail 4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Left Primary Column */}
+        <div className="xl:col-span-8 space-y-6">
+          {/* Centerpiece Hero Discipline Card */}
+          <DisciplineHero
+            score={daySummary.totalScore}
+            completedCount={completedCoreCount}
+            totalCount={5}
+            currentStreak={streaks.currentStreak}
+            bestStreak={streaks.bestStreak}
+            motivationLine={motivationLine}
+            statusLabel={heroStatusLabel}
+            onStartFocus={() => onQuickFocus('coding')}
+          />
 
-            <div className="flex-1 min-w-0 w-full space-y-3 text-center sm:text-left">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <h2 className="text-base font-semibold tracking-[-0.015em]">
-                  Daily Discipline Score
+          {/* Habit Filter Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-[20px] sm:text-[22px] font-extrabold tracking-[-0.02em]">
+              Daily Habits
+            </h2>
+            <SegmentedControl<HabitFilter>
+              ariaLabel="Filter daily habits"
+              value={habitFilter}
+              onChange={setHabitFilter}
+              options={[
+                { id: 'all', label: 'All', count: filterCounts.all },
+                { id: 'in_progress', label: 'In Progress', count: filterCounts.in_progress },
+                { id: 'completed', label: 'Completed', count: filterCounts.completed },
+                { id: 'remaining', label: 'Remaining', count: filterCounts.remaining },
+              ]}
+            />
+          </div>
+
+          {/* Expressive Bento Habit Grid (2-col on mobile >= 360px, 3-col on md/desktop) */}
+          {visibleHabits.length === 0 ? (
+            <EmptyState
+              icon={<Check className="h-5 w-5" />}
+              title={
+                habitFilter === 'completed'
+                  ? 'No habits completed yet today'
+                  : habitFilter === 'in_progress'
+                    ? 'Nothing partially started yet'
+                    : 'All habits completed!'
+              }
+              description={
+                habitFilter === 'remaining'
+                  ? 'Every single pillar is complete for today. Rest well.'
+                  : 'Switch back to All or start a quick block to light up your rings.'
+              }
+              action={
+                <Button size="sm" onClick={() => setHabitFilter('all')}>
+                  Show all habits
+                </Button>
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 gap-3.5 sm:gap-4">
+              {visibleHabits.map((card, idx) => (
+                <HabitCard
+                  key={card.id}
+                  tone={card.tone}
+                  title={card.title}
+                  targetLabel={card.targetLabel}
+                  progressLabel={card.progressLabel}
+                  percent={card.percent}
+                  illustrationSrc={card.illustrationSrc}
+                  illustrationAlt={card.illustrationAlt}
+                  completed={card.completed}
+                  actionLabel={card.actionLabel}
+                  onOpen={card.onOpen}
+                  onQuickAction={card.onQuickAction}
+                  delay={idx * 0.04}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Today's Priorities */}
+          <BentoCard tone="neutral" className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-[19px] font-bold tracking-[-0.02em]">
+                  Today&apos;s Priorities
                 </h2>
-                {statusBadge()}
+                <p className="text-xs text-[var(--text-secondary)] tabular-nums">
+                  {daySummary.completedTasksCount} of {daySummary.totalTasksCount} completed
+                </p>
               </div>
-              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                Each of your five pillars contributes up to 20 points. Hit Minimum targets on
-                low-energy days to preserve momentum.
-              </p>
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <div className="rounded-2xl bg-[var(--bg-surface-elevated)] px-3.5 py-2.5 text-left">
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                    <Flame className="h-3.5 w-3.5 text-[var(--cat-sales)]" />
-                    <span>Current streak</span>
-                  </div>
-                  <p className="mt-1 text-lg font-semibold tabular-nums">
-                    {streaks.currentStreak} {streaks.currentStreak === 1 ? 'day' : 'days'}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-[var(--bg-surface-elevated)] px-3.5 py-2.5 text-left">
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                    <Trophy className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                    <span>Best streak</span>
-                  </div>
-                  <p className="mt-1 text-lg font-semibold tabular-nums">
-                    {streaks.bestStreak} {streaks.bestStreak === 1 ? 'day' : 'days'}
-                  </p>
-                </div>
-              </div>
+              <Button size="sm" variant="secondary" onClick={openAddTask}>
+                <Plus className="h-4 w-4" />
+                Add task
+              </Button>
             </div>
-          </div>
-        </Card>
 
-        {/* Quick stats + Quick Start Focus */}
-        <Card className="md:col-span-5 p-5 flex flex-col justify-between gap-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5">
-              <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                <span>Tasks done</span>
-              </div>
-              <p className="mt-1.5 text-2xl font-semibold tabular-nums">
-                {daySummary.completedTasksCount}
-                <span className="text-sm font-normal text-[var(--text-tertiary)]">
-                  /{daySummary.totalTasksCount}
-                </span>
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5">
-              <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                <Clock className="h-3.5 w-3.5 text-[var(--cat-coding)]" />
-                <span>Focus time</span>
-              </div>
-              <p className="mt-1.5 text-2xl font-semibold tabular-nums">
-                {formatMinutes(daySummary.focusMinutes)}
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Button
-              size="lg"
-              className="w-full justify-between"
-              onClick={() => onQuickFocus('coding')}
-            >
-              <span className="flex items-center gap-2">
-                <Play className="h-4 w-4 fill-current" />
-                Quick-start Focus Session
-              </span>
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-            <p className="text-[11px] text-[var(--text-tertiary)] text-center">
-              Persisted timer stays accurate even if iOS suspends Safari.
-            </p>
-          </div>
-        </Card>
-      </section>
-
-      {/* Five Growth Categories */}
-      <section aria-label="Five growth categories" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em]">Five Pillars</h2>
-          <span className="text-xs text-[var(--text-tertiary)]">Tap any pillar to log</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {ALL_CATEGORIES.map((cat) => {
-            const meta = CATEGORY_META[cat];
-            const stat = daySummary.categories[cat];
-            const pct = Math.min(100, Math.round((stat.score / 20) * 100));
-
-            const progressText =
-              cat === 'discipline'
-                ? stat.logged
-                  ? `${stat.actual}m / ${stat.standardTarget}m max`
-                  : `Limit ${stat.standardTarget}m`
-                : cat === 'body' && stat.isRestDay
-                  ? stat.actual > 0
-                    ? `${stat.actual}m · Rest day`
-                    : 'Scheduled rest day'
-                  : cat === 'sales'
-                    ? `${stat.actual} / ${stat.standardTarget} leads`
-                    : `${stat.actual} / ${stat.standardTarget} min`;
-
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => onOpenModule(cat)}
-                className="group text-left rounded-[20px] bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-4 transition-colors hover:border-[var(--border-strong)] [box-shadow:var(--shadow-card)] flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div
-                    className={cn(
-                      'flex h-9 w-9 items-center justify-center rounded-xl',
-                      meta.softBgClass,
-                      meta.textClass
-                    )}
-                  >
-                    <CategoryIcon category={cat} className="h-4 w-4" />
-                  </div>
-                  <span className="text-xs font-semibold tabular-nums text-[var(--text-secondary)]">
-                    {stat.score}/20
-                  </span>
-                </div>
-
-                <div>
-                  <p className="text-sm font-semibold text-[var(--text-primary)]">
-                    {meta.shortLabel}
-                  </p>
-                  <p className="mt-0.5 text-xs text-[var(--text-secondary)] tabular-nums">
-                    {progressText}
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="h-1.5 w-full rounded-full bg-[var(--bg-surface-elevated)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-[transform] duration-500 origin-left"
-                      style={{
-                        backgroundColor: meta.accentVar,
-                        transform: `scaleX(${pct / 100})`,
-                      }}
-                    />
-                  </div>
-                  <p className="text-[11px] text-[var(--text-tertiary)]">
-                    {stat.metStandard
-                      ? 'Standard met'
-                      : stat.metMinimum
-                        ? 'Minimum met'
-                        : cat === 'discipline'
-                          ? 'Log daily check-in'
-                          : `Min: ${stat.minimumTarget} ${stat.unit}`}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Tasks + Reflection + Upcoming */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Today's Tasks */}
-        <Card className="lg:col-span-7">
-          <CardHeader>
-            <CardTitle>Today&apos;s Tasks</CardTitle>
-            <Button size="sm" variant="secondary" onClick={openAddTask}>
-              <Plus className="h-4 w-4" />
-              Add task
-            </Button>
-          </CardHeader>
-          <CardContent>
             {todayTasks.length === 0 ? (
               <EmptyState
-                icon={<CheckCircle2 className="h-5 w-5" />}
-                title="No tasks scheduled for today"
-                description="Add your highest-leverage actions across fitness, IELTS, MeroPharma coding, or pharmacy sales."
+                icon={<Plus className="h-5 w-5" />}
+                title="Clear deck for today"
+                description="Add 1–3 decisive tasks to lock in your day."
                 action={
                   <Button size="sm" onClick={openAddTask}>
-                    <Plus className="h-4 w-4" />
-                    Add first task
+                    Add priority
                   </Button>
                 }
               />
             ) : (
-              <ul className="divide-y divide-[var(--border-hairline)]">
+              <ul className="space-y-2">
                 {todayTasks.map((task) => {
                   const meta = CATEGORY_META[task.category];
                   return (
                     <li
                       key={task.id}
-                      className="py-3 first:pt-0 last:pb-0 flex items-start gap-3"
+                      className="rounded-2xl bg-[var(--bg-surface-elevated)] px-3.5 py-3 flex items-center gap-3"
                     >
                       <button
                         type="button"
@@ -427,23 +471,23 @@ export function TodayDashboard({
                             ? `Mark "${task.title}" incomplete`
                             : `Mark "${task.title}" complete`
                         }
-                        className="mt-0.5 shrink-0 text-[var(--text-tertiary)] hover:text-[var(--accent-primary)] transition-colors"
+                        className="shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent-primary)] transition-colors"
                       >
                         {task.completed ? (
-                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]">
-                            <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-primary-fg)]">
+                            <Check className="h-3.5 w-3.5" strokeWidth={3} />
                           </span>
                         ) : (
-                          <Circle className="h-5 w-5" />
+                          <Circle className="h-6 w-6" />
                         )}
                       </button>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5">
                           <span
                             className={cn(
-                              'text-sm font-medium break-words',
-                              task.completed && 'line-through text-[var(--text-tertiary)]'
+                              'text-sm font-semibold truncate',
+                              task.completed && 'line-through text-[var(--text-secondary)]'
                             )}
                           >
                             {task.title}
@@ -452,32 +496,20 @@ export function TodayDashboard({
                             <Star className="h-3.5 w-3.5 text-[var(--cat-sales)] fill-[var(--cat-sales)] shrink-0" />
                           )}
                         </div>
-                        <div className="mt-1 flex items-center gap-2 flex-wrap">
-                          <span
-                            className={cn(
-                              'text-[11px] font-medium px-2 py-0.5 rounded-full',
-                              meta.softBgClass,
-                              meta.textClass
-                            )}
-                          >
-                            {meta.shortLabel}
-                          </span>
-                          {task.notes && (
-                            <span className="text-xs text-[var(--text-tertiary)] truncate max-w-[220px]">
-                              {task.notes}
-                            </span>
-                          )}
-                        </div>
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          {meta.shortLabel}
+                        </span>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0">
                         {!task.completed && (
                           <button
                             type="button"
-                            onClick={() => rescheduleTomorrow(task)}
-                            title="Move to tomorrow"
+                            onClick={() =>
+                              db.tasks.update(task.id, { date: addDays(task.date, 1) })
+                            }
                             aria-label={`Reschedule "${task.title}" to tomorrow`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-elevated)] transition-colors"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           >
                             <Calendar className="h-3.5 w-3.5" />
                           </button>
@@ -485,18 +517,16 @@ export function TodayDashboard({
                         <button
                           type="button"
                           onClick={() => openEditTask(task)}
-                          title="Edit task"
                           aria-label={`Edit "${task.title}"`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-elevated)] transition-colors"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteTask(task.id)}
-                          title="Delete task"
+                          onClick={() => db.tasks.delete(task.id)}
                           aria-label={`Delete "${task.title}"`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:text-[var(--cat-discipline)] hover:bg-[var(--cat-discipline-soft)] transition-colors"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--cat-discipline)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -506,189 +536,218 @@ export function TodayDashboard({
                 })}
               </ul>
             )}
-          </CardContent>
-        </Card>
+          </BentoCard>
+        </div>
 
-        {/* Right column: Daily Reflection + Upcoming Important Tasks */}
-        <div className="lg:col-span-5 space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Daily Reflection</CardTitle>
-              <Button
-                size="sm"
-                variant="ghost"
+        {/* Right Contextual Bento Panel */}
+        <div className="xl:col-span-4 space-y-5">
+          {/* Quick Focus Sessions */}
+          <BentoCard tone="neutral" className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-[18px] font-bold">Quick Focus</h2>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+                <Clock className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                {formatMinutes(daySummary.focusMinutes)} today
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { min: 25, label: '25m', cat: 'english' as GrowthCategory },
+                { min: 50, label: '50m', cat: 'coding' as GrowthCategory },
+                { min: 90, label: '90m', cat: 'coding' as GrowthCategory },
+              ].map((b) => (
+                <button
+                  key={b.min}
+                  type="button"
+                  onClick={async () => {
+                    await db.activeTimer.update('current-timer', {
+                      status: 'idle',
+                      category: b.cat,
+                      mode:
+                        b.min === 25
+                          ? 'pomodoro_25'
+                          : b.min === 50
+                            ? 'deep_50'
+                            : 'ultra_90',
+                      plannedSeconds: b.min * 60,
+                      accumulatedSeconds: 0,
+                      startedAtMs: null,
+                    });
+                    onQuickFocus(b.cat);
+                  }}
+                  className="flex flex-col items-center justify-center gap-1 h-16 rounded-2xl bg-[var(--bg-surface-elevated)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] transition-colors"
+                >
+                  <span className="font-display text-base font-extrabold tabular-nums">
+                    {b.label}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-secondary)] flex items-center gap-1">
+                    <Play className="h-2.5 w-2.5 fill-current text-[var(--accent-primary)]" />
+                    Start
+                  </span>
+                </button>
+              ))}
+            </div>
+          </BentoCard>
+
+          {/* Weekly Consistency */}
+          <BentoCard tone="neutral" className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-[18px] font-bold">Weekly Rhythm</h2>
+              <span className="text-xs font-semibold text-[var(--accent-primary)] tabular-nums">
+                {streaks.currentStreak}d streak
+              </span>
+            </div>
+            <WeeklyHeatmap days={weeklySummaries} compact />
+          </BentoCard>
+
+          {/* Upcoming Sales Follow-ups */}
+          <BentoCard tone="sales" className="p-5 sm:p-6 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-[18px] font-bold">Sales Follow-ups</h2>
+              <button
+                type="button"
+                onClick={() => onOpenModule('sales')}
+                className="inline-flex items-center gap-1 text-xs font-bold opacity-80 hover:opacity-100"
+              >
+                CRM
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {upcomingFollowUps.length === 0 ? (
+              <p className="text-xs opacity-75 leading-relaxed">
+                No pharmacy follow-ups queued. Add MeroPharma leads in Sales to track calls and
+                deals in NPR.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {upcomingFollowUps.map((lead) => (
+                  <li
+                    key={lead.id}
+                    className="rounded-2xl bg-black/5 dark:bg-white/5 px-3.5 py-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{lead.pharmacyName}</p>
+                      <p className="text-[11px] opacity-75 tabular-nums">
+                        {formatShortDate(lead.followUpDate)} · {formatNPR(lead.estimatedValueNpr)}
+                      </p>
+                    </div>
+                    {lead.phone ? (
+                      <a
+                        href={`tel:${lead.phone}`}
+                        aria-label={`Call ${lead.pharmacyName}`}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/10 dark:bg-white/10"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                      </a>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </BentoCard>
+
+          {/* Evening Reflection */}
+          <BentoCard tone="neutral" className="p-5 sm:p-6 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-[18px] font-bold flex items-center gap-2">
+                <BookMarked className="h-4 w-4 text-[var(--accent-primary)]" />
+                Evening Reflection
+              </h2>
+              <button
+                type="button"
                 onClick={() => onOpenModule('journal')}
+                className="text-xs font-bold text-[var(--accent-primary)]"
               >
                 {todayJournal ? 'Edit' : 'Write'}
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
-            </CardHeader>
-            <CardContent>
-              {todayJournal ? (
-                <div className="space-y-2.5 text-xs">
-                  {todayJournal.accomplished && (
-                    <div>
-                      <p className="text-[var(--text-tertiary)] font-medium">Accomplished</p>
-                      <p className="mt-0.5 text-[var(--text-primary)] line-clamp-2">
-                        {todayJournal.accomplished}
-                      </p>
-                    </div>
-                  )}
-                  {todayJournal.tomorrowPriority && (
-                    <div>
-                      <p className="text-[var(--text-tertiary)] font-medium">
-                        Tomorrow&apos;s priority
-                      </p>
-                      <p className="mt-0.5 text-[var(--accent-primary)] font-medium line-clamp-2">
-                        {todayJournal.tomorrowPriority}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)]">
-                    <BookMarked className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--text-primary)]">
-                      Evening check-in open
-                    </p>
-                    <p className="mt-0.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-                      Capture wins, distractions, lessons learned, and tomorrow&apos;s #1 task.
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="mt-3"
-                      onClick={() => onOpenModule('journal')}
-                    >
-                      Open evening journal
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Upcoming Important</CardTitle>
-              <Badge tone="neutral">{upcomingImportantTasks.length}</Badge>
-            </CardHeader>
-            <CardContent>
-              {upcomingImportantTasks.length === 0 ? (
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Star future tasks to surface upcoming priorities here.
-                </p>
-              ) : (
-                <ul className="space-y-2.5">
-                  {upcomingImportantTasks.map((task) => {
-                    const meta = CATEGORY_META[task.category];
-                    return (
-                      <li
-                        key={task.id}
-                        className="flex items-center justify-between gap-2 text-sm"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => openEditTask(task)}
-                          className="min-w-0 text-left flex items-center gap-2 hover:text-[var(--accent-primary)] transition-colors"
-                        >
-                          <Star className="h-3.5 w-3.5 text-[var(--cat-sales)] fill-[var(--cat-sales)] shrink-0" />
-                          <span className="truncate font-medium">{task.title}</span>
-                        </button>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className={cn('text-[11px] font-medium', meta.textClass)}>
-                            {meta.shortLabel}
-                          </span>
-                          <span className="text-xs text-[var(--text-tertiary)] tabular-nums">
-                            {formatShortDate(task.date)}
-                          </span>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+              </button>
+            </div>
+            {todayJournal ? (
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-3">
+                {todayJournal.accomplished || todayJournal.tomorrowPriority || 'Reflection logged.'}
+              </p>
+            ) : (
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Close your day intentionally: wins, distractions, lessons, and tomorrow&apos;s #1
+                task.
+              </p>
+            )}
+          </BentoCard>
         </div>
-      </section>
+      </div>
 
-      {/* Add / Edit Task Modal */}
-      <Dialog open={taskModalOpen} onOpenChange={setTaskModalOpen}>
-        <DialogContent
-          title={editingTask ? 'Edit task' : 'New task'}
-          description="Keep daily tasks specific and measurable."
-        >
-          <form onSubmit={handleSaveTask} className="space-y-4">
+      {/* Add / Edit Task Bottom Sheet */}
+      <BottomSheet
+        open={taskSheetOpen}
+        onOpenChange={setTaskSheetOpen}
+        title={editingTask ? 'Edit priority' : 'New daily priority'}
+        description="Keep it concrete and finishable today."
+      >
+        <form onSubmit={handleSaveTask} className="space-y-4">
+          <div>
+            <Label htmlFor="task-title">Task title</Label>
+            <Input
+              id="task-title"
+              required
+              placeholder="e.g., Call 3 pharmacies in Baneshwor"
+              value={taskTitle}
+              onChange={(e) => setTaskTitle(e.target.value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <Label htmlFor="task-title">Task title</Label>
+              <Label htmlFor="task-cat">Category</Label>
+              <Select
+                id="task-cat"
+                value={taskCategory}
+                onChange={(e) => setTaskCategory(e.target.value as GrowthCategory)}
+              >
+                {ALL_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {CATEGORY_META[c].label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="task-date">Date</Label>
               <Input
-                id="task-title"
-                required
-                placeholder="e.g., Call 3 pharmacies in Baneshwor"
-                value={taskTitle}
-                onChange={(e) => setTaskTitle(e.target.value)}
+                id="task-date"
+                type="date"
+                value={taskDate}
+                onChange={(e) => setTaskDate(e.target.value)}
               />
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="task-cat">Category</Label>
-                <Select
-                  id="task-cat"
-                  value={taskCategory}
-                  onChange={(e) => setTaskCategory(e.target.value as GrowthCategory)}
-                >
-                  {ALL_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {CATEGORY_META[c].label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="task-date">Scheduled date</Label>
-                <Input
-                  id="task-date"
-                  type="date"
-                  value={taskDate}
-                  onChange={(e) => setTaskDate(e.target.value)}
-                />
-              </div>
-            </div>
+          <div>
+            <Label htmlFor="task-notes">Notes (optional)</Label>
+            <Textarea
+              id="task-notes"
+              placeholder="Definition of done..."
+              value={taskNotes}
+              onChange={(e) => setTaskNotes(e.target.value)}
+            />
+          </div>
 
-            <div>
-              <Label htmlFor="task-notes">Notes (optional)</Label>
-              <Textarea
-                id="task-notes"
-                placeholder="Context or definition of done..."
-                value={taskNotes}
-                onChange={(e) => setTaskNotes(e.target.value)}
-              />
-            </div>
+          <label className="flex items-center gap-2.5 text-sm cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={taskImportant}
+              onChange={(e) => setTaskImportant(e.target.checked)}
+              className="h-4 w-4 accent-[var(--accent-primary)] rounded"
+            />
+            <span>Highlight as important</span>
+          </label>
 
-            <label className="flex items-center gap-2.5 text-sm cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={taskImportant}
-                onChange={(e) => setTaskImportant(e.target.checked)}
-                className="h-4 w-4 accent-[var(--accent-primary)] rounded"
-              />
-              <span>Mark as important priority</span>
-            </label>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="secondary" onClick={() => setTaskModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit">{editingTask ? 'Save changes' : 'Add task'}</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setTaskSheetOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit">{editingTask ? 'Save' : 'Add task'}</Button>
+          </div>
+        </form>
+      </BottomSheet>
     </div>
   );
 }

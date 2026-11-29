@@ -33,10 +33,16 @@ export function useAppBootstrap() {
 }
 
 export function useAppData() {
-  const settings = useLiveQuery(() => db.settings.get('app-settings'), []);
+  const settings = useLiveQuery(
+    async () => (await db.settings.get('app-settings')) ?? null,
+    []
+  );
   const tasks = useLiveQuery(() => db.tasks.toArray(), []);
   const focusSessions = useLiveQuery(() => db.focusSessions.toArray(), []);
-  const activeTimer = useLiveQuery(() => db.activeTimer.get('current-timer'), []);
+  const activeTimer = useLiveQuery(
+    async () => (await db.activeTimer.get('current-timer')) ?? null,
+    []
+  );
   const fitnessLogs = useLiveQuery(() => db.fitnessLogs.toArray(), []);
   const bodyMetrics = useLiveQuery(() => db.bodyMetrics.toArray(), []);
   const englishLogs = useLiveQuery(() => db.englishLogs.toArray(), []);

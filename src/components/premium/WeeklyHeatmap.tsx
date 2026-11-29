@@ -2,21 +2,21 @@ import type { DaySummary } from '@/types/domain';
 import { formatShortDate } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
-interface ConsistencyHeatmapProps {
+interface WeeklyHeatmapProps {
   days: DaySummary[];
   compact?: boolean;
 }
 
-export function ConsistencyHeatmap({ days, compact = false }: ConsistencyHeatmapProps) {
+export function WeeklyHeatmap({ days, compact = false }: WeeklyHeatmapProps) {
   const getCellStyle = (summary: DaySummary) => {
     if (summary.status === 'standard') {
-      return 'bg-[var(--accent-primary)] border-[var(--accent-primary)]';
+      return 'bg-[#C6FF63] dark:bg-[#C6FF63] border-[#C6FF63] light:bg-[#141414]';
     }
     if (summary.status === 'minimum') {
-      return 'bg-[var(--accent-primary)]/55 border-[var(--accent-primary)]/60';
+      return 'bg-[#A8E8B0] border-[#A8E8B0]';
     }
     if (summary.status === 'partial') {
-      return 'bg-[var(--accent-primary)]/25 border-[var(--accent-primary)]/30';
+      return 'bg-[var(--accent-primary)]/30 border-[var(--accent-primary)]/35';
     }
     return 'bg-[var(--bg-surface-elevated)] border-[var(--border-hairline)]';
   };
@@ -24,8 +24,8 @@ export function ConsistencyHeatmap({ days, compact = false }: ConsistencyHeatmap
   const getStatusLabel = (summary: DaySummary) => {
     if (summary.status === 'standard') return 'Standard day';
     if (summary.status === 'minimum') return 'Minimum day';
-    if (summary.status === 'partial') return 'Partial activity';
-    return 'No logged activity';
+    if (summary.status === 'partial') return 'Partial progress';
+    return 'No activity';
   };
 
   return (
@@ -33,43 +33,45 @@ export function ConsistencyHeatmap({ days, compact = false }: ConsistencyHeatmap
       <div
         className={cn(
           'grid gap-1.5',
-          compact ? 'grid-cols-10 sm:grid-cols-15' : 'grid-cols-7 sm:grid-cols-10 md:grid-cols-15'
+          compact ? 'grid-cols-7' : 'grid-cols-7 sm:grid-cols-10 md:grid-cols-15'
         )}
         role="list"
-        aria-label="Daily consistency heatmap"
+        aria-label="Consistency heatmap"
       >
         {days.map((day) => (
           <div
             key={day.date}
             role="listitem"
-            title={`${formatShortDate(day.date)}: Score ${day.totalScore}/100 (${getStatusLabel(day)})`}
+            title={`${formatShortDate(day.date)}: ${day.totalScore}/100 (${getStatusLabel(day)})`}
             aria-label={`${formatShortDate(day.date)}, score ${day.totalScore} of 100, ${getStatusLabel(day)}`}
             className={cn(
-              'aspect-square w-full rounded-[6px] border transition-transform duration-150 hover:scale-110',
+              'aspect-square w-full rounded-[8px] border transition-transform duration-150 hover:scale-110',
               getCellStyle(day)
             )}
           />
         ))}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-tertiary)]">
-        <span>
-          {days.length > 0 ? `${formatShortDate(days[0].date)} – ${formatShortDate(days[days.length - 1].date)}` : ''}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+        <span className="tabular-nums">
+          {days.length > 0
+            ? `${formatShortDate(days[0].date)} – ${formatShortDate(days[days.length - 1].date)}`
+            : ''}
         </span>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 text-[11px]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-[3px] bg-[var(--bg-surface-elevated)] border border-[var(--border-hairline)]" />
-            None
+            <span className="h-2.5 w-2.5 rounded-[4px] bg-[var(--bg-surface-elevated)] border border-[var(--border-hairline)]" />
+            Rest/None
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-[3px] bg-[var(--accent-primary)]/25" />
+            <span className="h-2.5 w-2.5 rounded-[4px] bg-[var(--accent-primary)]/30" />
             Partial
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-[3px] bg-[var(--accent-primary)]/55" />
+            <span className="h-2.5 w-2.5 rounded-[4px] bg-[#A8E8B0]" />
             Minimum
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-[3px] bg-[var(--accent-primary)]" />
+            <span className="h-2.5 w-2.5 rounded-[4px] bg-[#C6FF63]" />
             Standard
           </span>
         </div>

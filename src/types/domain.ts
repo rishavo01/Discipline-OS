@@ -1,6 +1,8 @@
 export type GrowthCategory = 'body' | 'english' | 'coding' | 'sales' | 'discipline';
 
-export type NavTab = 'today' | 'focus' | 'activity' | 'insights' | 'profile';
+export type BentoTone = GrowthCategory | 'sleep' | 'neutral' | 'lime';
+
+export type NavTab = 'today' | 'calendar' | 'focus' | 'activity' | 'insights' | 'profile';
 
 export type ActivitySubTab = GrowthCategory | 'journal';
 

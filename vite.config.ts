@@ -10,14 +10,20 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/pwa-192x192.png', 'icons/pwa-512x512.png'],
+      includeAssets: [
+        'icons/icon.svg',
+        'icons/apple-touch-icon.png',
+        'icons/pwa-192x192.png',
+        'icons/pwa-512x512.png',
+        'illustrations/*.jpg',
+      ],
       manifest: {
         name: 'Discipline OS',
         short_name: 'Discipline OS',
         description:
           'Personal operating system for fitness, IELTS English, coding, SaaS sales, and digital discipline.',
-        theme_color: '#09090b',
-        background_color: '#09090b',
+        theme_color: '#101010',
+        background_color: '#101010',
         display: 'standalone',
         orientation: 'portrait-primary',
         scope: '/',

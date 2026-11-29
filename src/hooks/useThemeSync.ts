@@ -17,7 +17,7 @@ export function useThemeSync(theme: ThemePreference) {
       }
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.setAttribute('content', isDark ? '#09090b' : '#f5f5f7');
+        metaTheme.setAttribute('content', isDark ? '#101010' : '#f5f5f2');
       }
     };
 

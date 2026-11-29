@@ -2,67 +2,140 @@
 
 :root,
 html.dark {
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
-  --bg-canvas: #09090b;
-  --bg-surface: #131316;
-  --bg-surface-elevated: #1b1b20;
-  --bg-surface-subtle: #24242b;
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.15);
-  --text-primary: #f5f5f7;
-  --text-secondary: #a1a1aa;
-  --text-tertiary: #71717a;
-  --accent-primary: #10b981;
-  --accent-primary-hover: #34d399;
-  --accent-primary-fg: #04130d;
-  --accent-primary-soft: rgba(16, 185, 129, 0.14);
+  --font-display: 'Manrope', 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, sans-serif;
+  --font-sans: 'Inter', 'Manrope', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
 
-  --cat-body: #22c55e;
-  --cat-body-soft: rgba(34, 197, 94, 0.14);
-  --cat-english: #3b82f6;
-  --cat-english-soft: rgba(59, 130, 246, 0.14);
-  --cat-coding: #a855f7;
-  --cat-coding-soft: rgba(168, 85, 247, 0.14);
-  --cat-sales: #f97316;
-  --cat-sales-soft: rgba(249, 115, 22, 0.14);
-  --cat-discipline: #ef4444;
-  --cat-discipline-soft: rgba(239, 68, 68, 0.14);
+  /* Core Dark Palette (Reference 1) */
+  --bg-canvas: #101010;
+  --bg-surface: #1b1b1b;
+  --bg-surface-elevated: #242424;
+  --bg-surface-subtle: #2c2c2c;
+  --border-hairline: #2c2c2c;
+  --border-strong: #3a3a3a;
+  --text-primary: #f8f8f8;
+  --text-secondary: #999999;
+  --text-tertiary: #727272;
 
-  --ring-track: rgba(255, 255, 255, 0.08);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-sheet: 0 20px 50px rgba(0, 0, 0, 0.6);
+  /* Signature Neon Lime & Mint Accents */
+  --accent-primary: #c6ff63;
+  --accent-primary-hover: #d5ff8a;
+  --accent-secondary: #a8e8b0;
+  --accent-primary-fg: #101010;
+  --accent-primary-soft: rgba(198, 255, 99, 0.14);
+
+  /* Category Accents & Bento Card Surfaces (Dark) */
+  --cat-body: #c6ff63;
+  --cat-body-soft: rgba(198, 255, 99, 0.14);
+  --bento-body-bg: #1b1b1b;
+  --bento-body-fg: #f8f8f8;
+  --bento-body-muted: #999999;
+
+  --cat-english: #7dd3fc;
+  --cat-english-soft: rgba(125, 211, 252, 0.14);
+  --bento-english-bg: #1b1b1b;
+  --bento-english-fg: #f8f8f8;
+  --bento-english-muted: #999999;
+
+  --cat-coding: #c4b5fd;
+  --cat-coding-soft: rgba(196, 181, 253, 0.14);
+  --bento-coding-bg: #1b1b1b;
+  --bento-coding-fg: #f8f8f8;
+  --bento-coding-muted: #999999;
+
+  --cat-sales: #fdba74;
+  --cat-sales-soft: rgba(253, 186, 116, 0.14);
+  --bento-sales-bg: #1b1b1b;
+  --bento-sales-fg: #f8f8f8;
+  --bento-sales-muted: #999999;
+
+  --cat-discipline: #fca5a5;
+  --cat-discipline-soft: rgba(252, 165, 165, 0.14);
+  --bento-discipline-bg: #1b1b1b;
+  --bento-discipline-fg: #f8f8f8;
+  --bento-discipline-muted: #999999;
+
+  --cat-sleep: #a5b4fc;
+  --cat-sleep-soft: rgba(165, 180, 252, 0.14);
+  --bento-sleep-bg: #1b1b1b;
+  --bento-sleep-fg: #f8f8f8;
+  --bento-sleep-muted: #999999;
+
+  --ring-track: #2a2a2a;
+  --ring-start: #c6ff63;
+  --ring-end: #a8e8b0;
+
+  --dock-bg: rgba(24, 24, 24, 0.92);
+  --dock-border: #2c2c2c;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --shadow-sheet: 0 24px 60px rgba(0, 0, 0, 0.72);
   color-scheme: dark;
 }
 
 html.light {
-  --bg-canvas: #f5f5f7;
+  /* Core Light Palette (Reference 2 — Pastel Bento Lifestyle) */
+  --bg-canvas: #f5f5f2;
   --bg-surface: #ffffff;
-  --bg-surface-elevated: #f8f8fa;
-  --bg-surface-subtle: #ededf1;
-  --border-hairline: rgba(17, 17, 19, 0.08);
-  --border-strong: rgba(17, 17, 19, 0.16);
-  --text-primary: #111113;
-  --text-secondary: #52525b;
-  --text-tertiary: #71717a;
-  --accent-primary: #059669;
-  --accent-primary-hover: #047857;
-  --accent-primary-fg: #ffffff;
-  --accent-primary-soft: rgba(5, 150, 105, 0.11);
+  --bg-surface-elevated: #efefeb;
+  --bg-surface-subtle: #e5e5df;
+  --border-hairline: rgba(20, 20, 20, 0.08);
+  --border-strong: rgba(20, 20, 20, 0.16);
+  --text-primary: #141414;
+  --text-secondary: #5a5a56;
+  --text-tertiary: #7d7d77;
 
-  --cat-body: #16a34a;
-  --cat-body-soft: rgba(22, 163, 74, 0.11);
-  --cat-english: #2563eb;
-  --cat-english-soft: rgba(37, 99, 235, 0.11);
-  --cat-coding: #9333ea;
-  --cat-coding-soft: rgba(147, 51, 234, 0.11);
-  --cat-sales: #ea580c;
-  --cat-sales-soft: rgba(234, 88, 12, 0.11);
-  --cat-discipline: #dc2626;
-  --cat-discipline-soft: rgba(220, 38, 38, 0.11);
+  --accent-primary: #141414;
+  --accent-primary-hover: #2c2c2c;
+  --accent-secondary: #4d7c0f;
+  --accent-primary-fg: #f8f8f8;
+  --accent-primary-soft: rgba(20, 20, 20, 0.08);
 
-  --ring-track: rgba(17, 17, 19, 0.08);
-  --shadow-card: 0 1px 3px rgba(17, 17, 19, 0.05), 0 1px 2px rgba(17, 17, 19, 0.03);
-  --shadow-sheet: 0 20px 50px rgba(17, 17, 19, 0.16);
+  /* Pastel Bento Surfaces */
+  --cat-body: #365314;
+  --cat-body-soft: #d5eab9;
+  --bento-body-bg: #d5eab9;
+  --bento-body-fg: #141414;
+  --bento-body-muted: #3c4d27;
+
+  --cat-english: #0c4a6e;
+  --cat-english-soft: #bce5f0;
+  --bento-english-bg: #bce5f0;
+  --bento-english-fg: #141414;
+  --bento-english-muted: #294c57;
+
+  --cat-coding: #4c1d95;
+  --cat-coding-soft: #ded5f5;
+  --bento-coding-bg: #ded5f5;
+  --bento-coding-fg: #141414;
+  --bento-coding-muted: #453b5e;
+
+  --cat-sales: #9a3412;
+  --cat-sales-soft: #f8d6ad;
+  --bento-sales-bg: #f8d6ad;
+  --bento-sales-fg: #141414;
+  --bento-sales-muted: #5c4324;
+
+  --cat-discipline: #991b1b;
+  --cat-discipline-soft: #f4c2bf;
+  --bento-discipline-bg: #f4c2bf;
+  --bento-discipline-fg: #141414;
+  --bento-discipline-muted: #5e3330;
+
+  --cat-sleep: #312e81;
+  --cat-sleep-soft: #d5dcf5;
+  --bento-sleep-bg: #d5dcf5;
+  --bento-sleep-fg: #141414;
+  --bento-sleep-muted: #39405e;
+
+  --ring-track: rgba(20, 20, 20, 0.11);
+  --ring-start: #141414;
+  --ring-end: #4d7c0f;
+
+  --dock-bg: rgba(255, 255, 255, 0.92);
+  --dock-border: rgba(20, 20, 20, 0.08);
+  --shadow-card: 0 2px 10px rgba(20, 20, 20, 0.04);
+  --shadow-dock: 0 12px 32px rgba(20, 20, 20, 0.12);
+  --shadow-sheet: 0 24px 60px rgba(20, 20, 20, 0.18);
   color-scheme: light;
 }
 
@@ -88,6 +161,13 @@ body {
 
 body {
   min-height: 100dvh;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
 }
 
 :focus-visible {
@@ -119,11 +199,10 @@ select {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.pb-nav-safe {
-  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+.pb-dock-safe {
+  padding-bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px));
 }
 
-/* Subtle horizontal scrollbar hiding for iOS-style pill strips */
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;

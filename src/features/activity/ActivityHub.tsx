@@ -1,4 +1,5 @@
-import { BookMarked } from 'lucide-react';
+import { useMemo } from 'react';
+import { ArrowLeft, Play } from 'lucide-react';
 import type {
   ActivitySubTab,
   AppSettings,
@@ -15,8 +16,11 @@ import type {
   SalesLead,
   VocabularyItem,
 } from '@/types/domain';
-import { CATEGORY_META, cn } from '@/lib/utils';
-import { CategoryIcon } from '@/components/visuals/CategoryIcon';
+import { computeDaySummary, type ActivityDataset } from '@/lib/scoring';
+import { IllustrationCard } from '@/components/premium/IllustrationCard';
+import { SegmentedControl } from '@/components/premium/SegmentedControl';
+import { CATEGORY_ILLUSTRATION } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import { BodyModule } from '@/features/body/BodyModule';
 import { EnglishModule } from '@/features/english/EnglishModule';
 import { CodingModule } from '@/features/coding/CodingModule';
@@ -27,8 +31,10 @@ import { JournalView } from '@/features/journal/JournalView';
 interface ActivityHubProps {
   subTab: ActivitySubTab;
   onSelectSubTab: (tab: ActivitySubTab) => void;
+  onBackHome: () => void;
   today: string;
   settings: AppSettings;
+  dataset: ActivityDataset;
   fitnessLogs: FitnessLog[];
   bodyMetrics: BodyMetricEntry[];
   englishLogs: EnglishLog[];
@@ -41,7 +47,7 @@ interface ActivityHubProps {
   disciplineLogs: DisciplineLog[];
   focusSessions: FocusSession[];
   journalEntries: JournalEntry[];
-  onStartFocus: (category: 'coding' | 'discipline') => void;
+  onStartFocus: (category: 'body' | 'english' | 'coding' | 'sales' | 'discipline') => void;
 }
 
 const SUB_TABS: { id: ActivitySubTab; label: string }[] = [
@@ -56,8 +62,10 @@ const SUB_TABS: { id: ActivitySubTab; label: string }[] = [
 export function ActivityHub({
   subTab,
   onSelectSubTab,
+  onBackHome,
   today,
   settings,
+  dataset,
   fitnessLogs,
   bodyMetrics,
   englishLogs,
@@ -72,52 +80,130 @@ export function ActivityHub({
   journalEntries,
   onStartFocus,
 }: ActivityHubProps) {
+  const daySummary = useMemo(() => computeDaySummary(today, dataset), [today, dataset]);
+
+  const heroMeta = useMemo(() => {
+    switch (subTab) {
+      case 'body': {
+        const stat = daySummary.categories.body;
+        return {
+          tone: 'body' as const,
+          title: 'Body & Fitness',
+          subtitle: stat.isRestDay
+            ? 'Today is a protected rest day. Recover well or log light mobility.'
+            : 'Outdoor running, brisk walks, and equipment-free home strength.',
+          illustrationSrc: CATEGORY_ILLUSTRATION.body,
+          illustrationAlt: '3D runner character',
+          pct: Math.min(100, Math.round((stat.score / 20) * 100)),
+          statValue: `${stat.actual}/${stat.standardTarget}m`,
+          statLabel: 'Today',
+        };
+      }
+      case 'english': {
+        const stat = daySummary.categories.english;
+        return {
+          tone: 'english' as const,
+          title: 'English & IELTS',
+          subtitle: 'Band 7.0–7.5 preparation, vocabulary, voice recordings, and MeroPharma pitch drills.',
+          illustrationSrc: CATEGORY_ILLUSTRATION.english,
+          illustrationAlt: '3D character speaking with headphones',
+          pct: Math.min(100, Math.round((stat.score / 20) * 100)),
+          statValue: `${stat.actual}/${stat.standardTarget}m`,
+          statLabel: 'Today',
+        };
+      }
+      case 'coding': {
+        const stat = daySummary.categories.coding;
+        return {
+          tone: 'coding' as const,
+          title: 'Coding & MeroPharma',
+          subtitle: 'Measure shipped features and bugs resolved — finish MeroPharma milestones first.',
+          illustrationSrc: CATEGORY_ILLUSTRATION.coding,
+          illustrationAlt: '3D developer at laptop',
+          pct: Math.min(100, Math.round((stat.score / 20) * 100)),
+          statValue: `${stat.actual}/${stat.standardTarget}m`,
+          statLabel: 'Deep work',
+        };
+      }
+      case 'sales': {
+        const stat = daySummary.categories.sales;
+        return {
+          tone: 'sales' as const,
+          title: 'Sales & Pharmacy CRM',
+          subtitle: 'Track pharmacy leads, demos, conversions, and closed deals in NPR.',
+          illustrationSrc: CATEGORY_ILLUSTRATION.sales,
+          illustrationAlt: '3D founder on sales call',
+          pct: Math.min(100, Math.round((stat.score / 20) * 100)),
+          statValue: `${stat.actual}/${stat.standardTarget}`,
+          statLabel: 'Outreach',
+        };
+      }
+      case 'discipline': {
+        const stat = daySummary.categories.discipline;
+        return {
+          tone: 'discipline' as const,
+          title: 'Digital Discipline',
+          subtitle: 'Reclaim attention from Instagram Reels with honest daily check-ins and urge tracking.',
+          illustrationSrc: CATEGORY_ILLUSTRATION.discipline,
+          illustrationAlt: '3D character putting smartphone away',
+          pct: Math.min(100, Math.round((stat.score / 20) * 100)),
+          statValue: stat.logged ? `${stat.actual}m` : 'Open',
+          statLabel: `Max ${stat.standardTarget}m`,
+        };
+      }
+      case 'journal':
+        return null;
+    }
+  }, [subTab, daySummary]);
+
   return (
-    <div className="space-y-5">
-      <header className="space-y-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.025em]">Activity &amp; Modules</h1>
-          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-            Log real work across your five pillars and evening reflection.
-          </p>
+    <div className="space-y-6">
+      <header className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBackHome}
+              aria-label="Back to Home"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-elevated)] transition-colors"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <div>
+              <h1 className="font-display text-[26px] sm:text-[32px] font-extrabold tracking-[-0.03em] leading-tight">
+                {subTab === 'journal' ? 'Evening Journal' : 'Growth Pillars'}
+              </h1>
+            </div>
+          </div>
+
+          {subTab !== 'journal' && (
+            <Button size="sm" onClick={() => onStartFocus(subTab)}>
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Focus {subTab}
+            </Button>
+          )}
         </div>
 
-        {/* Segmented pill bar */}
-        <div
-          role="tablist"
-          aria-label="Growth modules"
-          className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"
-        >
-          {SUB_TABS.map((tab) => {
-            const active = subTab === tab.id;
-            const catMeta = tab.id !== 'journal' ? CATEGORY_META[tab.id] : null;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                onClick={() => onSelectSubTab(tab.id)}
-                className={cn(
-                  'shrink-0 inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border text-xs font-medium transition-colors',
-                  active
-                    ? catMeta
-                      ? cn(catMeta.softBgClass, catMeta.textClass, catMeta.borderClass)
-                      : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] border-[var(--accent-primary)]/30'
-                    : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                )}
-              >
-                {tab.id === 'journal' ? (
-                  <BookMarked className="h-3.5 w-3.5" />
-                ) : (
-                  <CategoryIcon category={tab.id} className="h-3.5 w-3.5" />
-                )}
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl<ActivitySubTab>
+          ariaLabel="Growth modules"
+          value={subTab}
+          onChange={onSelectSubTab}
+          options={SUB_TABS}
+        />
       </header>
+
+      {heroMeta && (
+        <IllustrationCard
+          tone={heroMeta.tone}
+          title={heroMeta.title}
+          subtitle={heroMeta.subtitle}
+          illustrationSrc={heroMeta.illustrationSrc}
+          illustrationAlt={heroMeta.illustrationAlt}
+          progressPercent={heroMeta.pct}
+          statValue={heroMeta.statValue}
+          statLabel={heroMeta.statLabel}
+        />
+      )}
 
       {subTab === 'body' && (
         <BodyModule

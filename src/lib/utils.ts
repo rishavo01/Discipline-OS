@@ -116,6 +116,15 @@ export const ALL_CATEGORIES: GrowthCategory[] = [
   'discipline',
 ];
 
+export const CATEGORY_ILLUSTRATION: Record<GrowthCategory | 'sleep', string> = {
+  body: '/illustrations/body-runner.jpg',
+  english: '/illustrations/english-speaker.jpg',
+  coding: '/illustrations/coding-dev.jpg',
+  sales: '/illustrations/sales-founder.jpg',
+  discipline: '/illustrations/discipline-focus.jpg',
+  sleep: '/illustrations/sleep-rest.jpg',
+};
+
 export const SALES_STAGES: { id: SalesStage; label: string; shortLabel: string }[] = [
   { id: 'new_lead', label: 'New lead', shortLabel: 'New' },
   { id: 'contacted', label: 'Contacted', shortLabel: 'Contacted' },
