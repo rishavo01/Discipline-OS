@@ -8,21 +8,19 @@ datasource db {
 }
 
 // ============================================================================
-// ACCOUNT, AUTHENTICATION & DEVICE MANAGEMENT
+// INTERNAL APPLICATION USER (IDENTITY PROVIDED BY CLERK) & SYNC DEVICES
 // ============================================================================
 
 model User {
-  id                  String    @id @default(uuid())
-  email               String    @unique
-  passwordHash        String
-  role                String    @default("owner")
-  isActive            Boolean   @default(true)
-  failedLoginAttempts Int       @default(0)
-  lockedUntil         DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  id          String   @id @default(uuid())
+  clerkUserId String   @unique
+  email       String
+  displayName String   @default("")
+  avatarUrl   String   @default("")
+  timezone    String   @default("Asia/Kathmandu")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  sessions        Session[]
   devices         Device[]
   settings        UserSettings?
   activeTimer     ActiveTimerState?
@@ -42,6 +40,8 @@ model User {
   journalEntries  JournalEntry[]
   syncOperations  SyncOperation[]
   syncEvents      SyncEvent[]
+
+  @@index([email])
 }
 
 model Device {
@@ -56,29 +56,9 @@ model Device {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  sessions       Session[]
   syncOperations SyncOperation[]
 
   @@index([userId])
-}
-
-model Session {
-  id           String    @id @default(uuid())
-  userId       String
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  deviceId     String?
-  device       Device?   @relation(fields: [deviceId], references: [id], onDelete: SetNull)
-  tokenHash    String    @unique
-  csrfToken    String
-  ipAddress    String    @default("")
-  userAgent    String    @default("")
-  expiresAt    DateTime
-  revokedAt    DateTime?
-  lastActiveAt DateTime  @default(now())
-  createdAt    DateTime  @default(now())
-
-  @@index([userId, revokedAt])
-  @@index([expiresAt])
 }
 
 // ============================================================================
@@ -104,7 +84,7 @@ model UserSettings {
   weeklyWorkoutSchedule    Json
   dailyRoutine             Json
   lastBackupAt             DateTime?
-  schemaVersion            Int       @default(1)
+  schemaVersion            Int       @default(2)
   version                  Int       @default(1)
   updatedAt                DateTime  @updatedAt
 }

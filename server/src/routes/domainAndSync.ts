@@ -163,7 +163,7 @@ export function createDomainRouter(store: DataStore): Router {
         const userId = req.auth!.user.id;
         const parsed = upsertBodySchema.parse(req.body);
         const entityId = String(req.params.id);
-        const result = await store.applySyncMutation(userId, req.auth!.session.deviceId, {
+        const result = await store.applySyncMutation(userId, null, {
           clientMutationId: `rest_${crypto.randomUUID()}`,
           entityType,
           entityId,
@@ -186,7 +186,7 @@ export function createDomainRouter(store: DataStore): Router {
       try {
         const userId = req.auth!.user.id;
         const entityId = String(req.params.id);
-        const result = await store.applySyncMutation(userId, req.auth!.session.deviceId, {
+        const result = await store.applySyncMutation(userId, null, {
           clientMutationId: `rest_del_${crypto.randomUUID()}`,
           entityType,
           entityId,

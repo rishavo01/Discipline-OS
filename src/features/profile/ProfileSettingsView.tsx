@@ -186,17 +186,19 @@ export function ProfileSettingsView({ settings, sync }: ProfileSettingsViewProps
           <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
             <div className="h-20 w-20 rounded-full overflow-hidden ring-2 ring-[var(--accent-primary)] bg-[#1B1B1B] shrink-0">
               <img
-                src="/illustrations/profile-avatar.jpg"
+                src={sync?.user?.avatarUrl || '/illustrations/profile-avatar.jpg'}
                 alt="Your profile avatar"
                 className="h-full w-full object-cover"
               />
             </div>
             <div>
               <h1 className="font-display text-[26px] sm:text-[32px] font-extrabold tracking-[-0.03em] leading-tight">
-                {settings.userName || 'Profile & Settings'}
+                {sync?.user?.displayName || settings.userName || 'Profile & Settings'}
               </h1>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Discipline OS · {settings.challengeLength}-day personal operating system
+                {sync?.user?.email
+                  ? `${sync.user.email} · ${settings.challengeLength}-day system`
+                  : `Discipline OS · ${settings.challengeLength}-day personal operating system`}
               </p>
             </div>
           </div>

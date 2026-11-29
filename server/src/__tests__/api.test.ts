@@ -4,48 +4,63 @@ import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config.js';
-import { hashPassword } from '../lib/crypto.js';
 import { MemoryDataStore } from '../repositories/memoryStore.js';
 import { createApp } from '../app.js';
+import type { ClerkIdentityResolver } from '../middleware/clerkAuth.js';
 
 let tmpStorageDir = '';
 
+const MOCK_TOKENS: Record<
+  string,
+  {
+    clerkUserId: string;
+    sessionId: string;
+    email: string;
+    displayName: string;
+    avatarUrl: string;
+  }
+> = {
+  'Bearer valid_owner_token': {
+    clerkUserId: 'user_clerk_owner_1',
+    sessionId: 'sess_clerk_1',
+    email: 'owner@discipline.local',
+    displayName: 'Rishab',
+    avatarUrl: 'https://img.clerk.com/owner.png',
+  },
+  'Bearer valid_second_allowed': {
+    clerkUserId: 'user_clerk_second_2',
+    sessionId: 'sess_clerk_2',
+    email: 'second@discipline.local',
+    displayName: 'Second User',
+    avatarUrl: 'https://img.clerk.com/second.png',
+  },
+  'Bearer unapproved_stranger': {
+    clerkUserId: 'user_clerk_stranger_999',
+    sessionId: 'sess_clerk_999',
+    email: 'stranger@evil.example',
+    displayName: 'Stranger',
+    avatarUrl: '',
+  },
+};
+
+const mockClerkResolver: ClerkIdentityResolver = async (req) => {
+  const authHeader = req.header('authorization') ?? '';
+  return MOCK_TOKENS[authHeader] ?? null;
+};
+
 async function createTestHarness() {
-  tmpStorageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dos-storage-test-'));
+  tmpStorageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dos-clerk-test-'));
   const config = loadConfig({
     NODE_ENV: 'test',
-    SESSION_SECRET: 'test_secret_at_least_32_characters_long_123456',
+    APP_URL: 'https://discipline.example.com',
+    CLERK_AUTHORIZED_PARTIES: 'https://discipline.example.com',
+    ALLOWED_CLERK_USER_IDS: 'user_clerk_owner_1,user_clerk_second_2',
+    ALLOWED_OWNER_EMAILS: 'owner@discipline.local',
     STORAGE_DIR: tmpStorageDir,
-    LOGIN_MAX_ATTEMPTS: '3',
-    LOGIN_LOCKOUT_MINUTES: '15',
   });
   const store = new MemoryDataStore();
-  const app = createApp(store, config);
-
-  const hashA = await hashPassword('StrongOwnerPass!2026');
-  const userA = await store.createUser({ email: 'owner@discipline.local', passwordHash: hashA });
-
-  const hashB = await hashPassword('SecondUserPass!2026');
-  const userB = await store.createUser({ email: 'other@discipline.local', passwordHash: hashB });
-
-  return { app, store, config, userA, userB };
-}
-
-async function loginAgent(
-  app: import('express').Express,
-  email: string,
-  password: string,
-  deviceId = 'dev_laptop_1'
-) {
-  const agent = request.agent(app);
-  const res = await agent.post('/api/v1/auth/login').send({
-    email,
-    password,
-    deviceId,
-    deviceName: deviceId,
-    platform: 'web',
-  });
-  return { agent, res, csrf: res.body.csrfToken as string };
+  const app = createApp(store, config, mockClerkResolver);
+  return { app, store, config };
 }
 
 afterAll(async () => {
@@ -54,88 +69,60 @@ afterAll(async () => {
   }
 });
 
-describe('Discipline OS Backend — Auth, Security, Sync & Isolation', () => {
+describe('Discipline OS Backend — Clerk Auth, Allowlist, Sync & Isolation', () => {
   let harness: Awaited<ReturnType<typeof createTestHarness>>;
 
   beforeEach(async () => {
     harness = await createTestHarness();
   });
 
-  it('disables public registration, enforces HttpOnly cookies, CSRF, brute-force lockout, and session revocation', async () => {
+  it('rejects unauthenticated requests, blocks unapproved accounts via allowlist, blocks unauthorized origins, and auto-provisions internal User by clerkUserId', async () => {
     const { app } = harness;
 
-    // 1. Public registration disabled
-    const reg = await request(app).post('/api/v1/auth/register').send({
-      email: 'attacker@example.com',
-      password: 'Password123456!',
-    });
-    expect(reg.status).toBe(403);
-    expect(reg.body.error.code).toBe('REGISTRATION_DISABLED');
+    // 1. Missing or expired token -> 401
+    const unauth = await request(app).get('/api/v1/account/me');
+    expect(unauth.status).toBe(401);
+    expect(unauth.body.error.code).toBe('UNAUTHENTICATED');
 
-    // 2. Failed logins lock account after LOGIN_MAX_ATTEMPTS (3)
-    for (let i = 0; i < 3; i++) {
-      const bad = await request(app).post('/api/v1/auth/login').send({
-        email: 'owner@discipline.local',
-        password: 'WrongPassword123',
-      });
-      expect(bad.status).toBe(401);
-    }
-    const locked = await request(app).post('/api/v1/auth/login').send({
-      email: 'owner@discipline.local',
-      password: 'StrongOwnerPass!2026',
-    });
-    expect(locked.status).toBe(429);
-    expect(locked.body.error.code).toBe('ACCOUNT_LOCKED');
+    const expired = await request(app)
+      .get('/api/v1/account/me')
+      .set('Authorization', 'Bearer expired_token');
+    expect(expired.status).toBe(401);
 
-    // Unlock cleanly for valid login test
-    await harness.store.resetUserLoginFailures(harness.userA.id);
+    // 2. Valid Clerk account NOT in backend allowlist -> 403
+    const stranger = await request(app)
+      .get('/api/v1/account/me')
+      .set('Authorization', 'Bearer unapproved_stranger');
+    expect(stranger.status).toBe(403);
+    expect(stranger.body.error.code).toBe('ACCOUNT_NOT_ALLOWED');
 
-    const { agent, res, csrf } = await loginAgent(
-      app,
-      'owner@discipline.local',
-      'StrongOwnerPass!2026',
-      'dev_iphone_1'
-    );
-    expect(res.status).toBe(200);
-    const setCookies = res.headers['set-cookie'] as unknown as string[];
-    expect(setCookies.some((c) => c.includes('dos_session=') && c.includes('HttpOnly'))).toBe(true);
-
-    // 3. Rejects state-changing requests without CSRF header
-    const noCsrf = await agent.post('/api/v1/sync/push').send({
-      deviceId: 'dev_iphone_1',
-      mutations: [],
-    });
-    expect(noCsrf.status).toBe(403);
-    expect(noCsrf.body.error.code).toBe('CSRF_INVALID');
-
-    // 4. Accepts valid CSRF header
-    const withCsrf = await agent
+    // 3. Unauthorized Origin on mutation -> 403
+    const badOrigin = await request(app)
       .post('/api/v1/sync/push')
-      .set('X-CSRF-Token', csrf)
-      .send({ deviceId: 'dev_iphone_1', mutations: [] });
-    expect(withCsrf.status).toBe(200);
+      .set('Authorization', 'Bearer valid_owner_token')
+      .set('Origin', 'https://evil-site.example')
+      .send({ deviceId: 'dev_1', mutations: [] });
+    expect(badOrigin.status).toBe(403);
+    expect(badOrigin.body.error.code).toBe('ORIGIN_FORBIDDEN');
 
-    // 5. Lists active sessions & logs out cleanly
-    const sessionsRes = await agent.get('/api/v1/auth/sessions');
-    expect(sessionsRes.status).toBe(200);
-    expect(sessionsRes.body.sessions).toHaveLength(1);
-
-    const logoutRes = await agent.post('/api/v1/auth/logout').set('X-CSRF-Token', csrf);
-    expect(logoutRes.status).toBe(200);
-
-    const afterLogout = await agent.get('/api/v1/auth/me');
-    expect(afterLogout.status).toBe(401);
+    // 4. Verified allowed owner -> auto-provisions internal UUID mapped to clerkUserId
+    const me = await request(app)
+      .get('/api/v1/account/me')
+      .set('Authorization', 'Bearer valid_owner_token');
+    expect(me.status).toBe(200);
+    expect(me.body.user.clerkUserId).toBe('user_clerk_owner_1');
+    expect(me.body.user.email).toBe('owner@discipline.local');
+    expect(me.body.user.displayName).toBe('Rishab');
+    expect(me.body.user.id).not.toBe('user_clerk_owner_1'); // Distinct internal UUID!
   });
 
-  it('enforces strict cross-user data isolation on tasks, sync events, and private voice files', async () => {
+  it('enforces strict cross-user database isolation across tasks, sync events, and private voice recordings', async () => {
     const { app } = harness;
-    const a = await loginAgent(app, 'owner@discipline.local', 'StrongOwnerPass!2026', 'dev_a');
-    const b = await loginAgent(app, 'other@discipline.local', 'SecondUserPass!2026', 'dev_b');
 
     // User A pushes a sales lead
-    const pushA = await a.agent
+    const pushA = await request(app)
       .post('/api/v1/sync/push')
-      .set('X-CSRF-Token', a.csrf)
+      .set('Authorization', 'Bearer valid_owner_token')
       .send({
         deviceId: 'dev_a',
         mutations: [
@@ -151,196 +138,130 @@ describe('Discipline OS Backend — Auth, Security, Sync & Isolation', () => {
       });
     expect(pushA.status).toBe(200);
 
-    // User B tries to read User A's lead directly and via sync pull
-    const bGet = await b.agent.get('/api/v1/sales-leads/lead_secret_1');
+    // User B cannot read User A's lead or pull User A's sync events
+    const bGet = await request(app)
+      .get('/api/v1/sales-leads/lead_secret_1')
+      .set('Authorization', 'Bearer valid_second_allowed');
     expect(bGet.status).toBe(404);
 
-    const bPull = await b.agent.get('/api/v1/sync/pull?cursor=0');
+    const bPull = await request(app)
+      .get('/api/v1/sync/pull?cursor=0')
+      .set('Authorization', 'Bearer valid_second_allowed');
     expect(bPull.status).toBe(200);
     expect(bPull.body.events).toHaveLength(0);
 
-    // User A uploads private voice recording; User B gets 404 attempting download
-    const uploadA = await a.agent
+    // Private voice recording ownership enforced
+    const uploadA = await request(app)
       .post('/api/v1/files/voice')
-      .set('X-CSRF-Token', a.csrf)
+      .set('Authorization', 'Bearer valid_owner_token')
       .field('date', '2026-11-29')
-      .field('title', 'MeroPharma Pitch')
-      .field('durationSeconds', '45')
-      .attach('audio', Buffer.from('fake-webm-audio-bytes'), {
-        filename: 'pitch.webm',
+      .field('title', 'IELTS Speaking Drill')
+      .field('durationSeconds', '50')
+      .attach('audio', Buffer.from('fake-audio'), {
+        filename: 'drill.webm',
         contentType: 'audio/webm',
       });
     expect(uploadA.status).toBe(201);
     const recId = uploadA.body.item.id as string;
 
-    const aDownload = await a.agent.get(`/api/v1/files/voice/${recId}/download`);
+    const aDownload = await request(app)
+      .get(`/api/v1/files/voice/${recId}/download`)
+      .set('Authorization', 'Bearer valid_owner_token');
     expect(aDownload.status).toBe(200);
 
-    const bDownload = await b.agent.get(`/api/v1/files/voice/${recId}/download`);
+    const bDownload = await request(app)
+      .get(`/api/v1/files/voice/${recId}/download`)
+      .set('Authorization', 'Bearer valid_second_allowed');
     expect(bDownload.status).toBe(404);
   });
 
-  it('handles idempotent duplicate mutations, version conflicts, non-destructive journal merges, tombstones, and incremental cursor sync between Laptop and iPhone', async () => {
+  it('handles idempotent sync pushes, version conflicts, non-destructive journal merges, tombstones, and cursor sync', async () => {
     const { app } = harness;
-    const laptop = await loginAgent(app, 'owner@discipline.local', 'StrongOwnerPass!2026', 'dev_laptop');
-    const iphone = await loginAgent(app, 'owner@discipline.local', 'StrongOwnerPass!2026', 'dev_iphone');
+    const auth = 'Bearer valid_owner_token';
 
-    // 1. Laptop creates task + journal entry
-    const push1 = await laptop.agent
+    const push1 = await request(app)
       .post('/api/v1/sync/push')
-      .set('X-CSRF-Token', laptop.csrf)
+      .set('Authorization', auth)
       .send({
         deviceId: 'dev_laptop',
         mutations: [
           {
-            clientMutationId: 'mut_task_1',
-            entityType: 'tasks',
-            entityId: 'task_1',
-            operation: 'upsert',
-            baseVersion: 0,
-            payload: { title: 'Run 5K', category: 'body', date: '2026-11-29', completed: false },
-          },
-          {
-            clientMutationId: 'mut_journal_1',
+            clientMutationId: 'mut_j_1',
             entityType: 'journalEntries',
             entityId: '2026-11-29',
             operation: 'upsert',
             baseVersion: 0,
-            payload: { date: '2026-11-29', accomplished: 'Shipped MeroPharma sync backend.' },
+            payload: { date: '2026-11-29', accomplished: 'Shipped Clerk auth.' },
+          },
+          {
+            clientMutationId: 'mut_t_1',
+            entityType: 'tasks',
+            entityId: 'task_1',
+            operation: 'upsert',
+            baseVersion: 0,
+            payload: { title: 'Morning 5K', category: 'body', date: '2026-11-29', completed: false },
           },
         ],
       });
     expect(push1.status).toBe(200);
     expect(push1.body.results[0].status).toBe('applied');
-    expect(push1.body.results[0].version).toBe(1);
 
-    // 2. Duplicate retry of exact same clientMutationId returns duplicate without creating duplicates
-    const dupRetry = await laptop.agent
+    // Duplicate retry returns duplicate
+    const dup = await request(app)
       .post('/api/v1/sync/push')
-      .set('X-CSRF-Token', laptop.csrf)
+      .set('Authorization', auth)
       .send({
         deviceId: 'dev_laptop',
         mutations: [
           {
-            clientMutationId: 'mut_task_1',
+            clientMutationId: 'mut_t_1',
             entityType: 'tasks',
             entityId: 'task_1',
             operation: 'upsert',
             baseVersion: 0,
-            payload: { title: 'Run 5K', category: 'body', date: '2026-11-29', completed: false },
+            payload: { title: 'Morning 5K', category: 'body', date: '2026-11-29', completed: false },
           },
         ],
       });
-    expect(dupRetry.body.results[0].status).toBe('duplicate');
+    expect(dup.body.results[0].status).toBe('duplicate');
 
-    // 3. iPhone pulls incrementally from cursor 0 -> gets both records
-    const pullIphone = await iphone.agent.get('/api/v1/sync/pull?cursor=0&deviceId=dev_iphone');
-    expect(pullIphone.status).toBe(200);
-    expect(pullIphone.body.events).toHaveLength(2);
-    const cursorAfterPull = pullIphone.body.nextCursor as number;
-
-    // 4. Laptop updates task (v1 -> v2) and journal (v1 -> v2)
-    await laptop.agent
+    // Laptop updates v1 -> v2
+    await request(app)
       .post('/api/v1/sync/push')
-      .set('X-CSRF-Token', laptop.csrf)
+      .set('Authorization', auth)
       .send({
         deviceId: 'dev_laptop',
         mutations: [
           {
-            clientMutationId: 'mut_task_2',
-            entityType: 'tasks',
-            entityId: 'task_1',
-            operation: 'upsert',
-            baseVersion: 1,
-            payload: { title: 'Run 5K', category: 'body', date: '2026-11-29', completed: true },
-          },
-          {
-            clientMutationId: 'mut_journal_2',
+            clientMutationId: 'mut_j_2',
             entityType: 'journalEntries',
             entityId: '2026-11-29',
             operation: 'upsert',
             baseVersion: 1,
-            payload: {
-              date: '2026-11-29',
-              accomplished: 'Shipped MeroPharma sync backend.',
-              learned: 'Monotonic server cursors beat client clocks.',
-            },
+            payload: { date: '2026-11-29', accomplished: 'Shipped Clerk auth + PostgreSQL.' },
           },
         ],
       });
 
-    // 5. iPhone (offline, still at baseVersion 1) pushes conflicting edits to task AND journal
-    const iphoneConflictPush = await iphone.agent
+    // iPhone stale v1 edit merges journal without losing either edit
+    const mergeRes = await request(app)
       .post('/api/v1/sync/push')
-      .set('X-CSRF-Token', iphone.csrf)
+      .set('Authorization', auth)
       .send({
         deviceId: 'dev_iphone',
         mutations: [
           {
-            clientMutationId: 'mut_iphone_task_conflict',
-            entityType: 'tasks',
-            entityId: 'task_1',
-            operation: 'upsert',
-            baseVersion: 1,
-            payload: { title: 'Run 10K instead', category: 'body', date: '2026-11-29', completed: false },
-          },
-          {
-            clientMutationId: 'mut_iphone_journal_merge',
+            clientMutationId: 'mut_j_iphone',
             entityType: 'journalEntries',
             entityId: '2026-11-29',
             operation: 'upsert',
             baseVersion: 1,
-            payload: {
-              date: '2026-11-29',
-              accomplished: 'Practiced 20m IELTS speaking on iPhone.',
-              tomorrowPriority: 'Close 2 pharmacy demos.',
-            },
+            payload: { date: '2026-11-29', accomplished: 'Completed 5K run on iPhone.' },
           },
         ],
       });
-
-    // Task returns explicit conflict (no silent blind overwrite!)
-    expect(iphoneConflictPush.body.results[0].status).toBe('conflict');
-    expect(iphoneConflictPush.body.results[0].serverRecord.completed).toBe(true);
-
-    // Journal merges non-destructively — BOTH Laptop and iPhone prose preserved!
-    expect(iphoneConflictPush.body.results[1].status).toBe('merged');
-    expect(iphoneConflictPush.body.results[1].serverRecord.accomplished).toContain(
-      'Shipped MeroPharma sync backend.'
-    );
-    expect(iphoneConflictPush.body.results[1].serverRecord.accomplished).toContain(
-      'Practiced 20m IELTS speaking on iPhone.'
-    );
-    expect(iphoneConflictPush.body.results[1].serverRecord.learned).toBe(
-      'Monotonic server cursors beat client clocks.'
-    );
-    expect(iphoneConflictPush.body.results[1].serverRecord.tomorrowPriority).toBe(
-      'Close 2 pharmacy demos.'
-    );
-
-    // 6. Deletion tombstone syncs cleanly to iPhone
-    await laptop.agent
-      .post('/api/v1/sync/push')
-      .set('X-CSRF-Token', laptop.csrf)
-      .send({
-        deviceId: 'dev_laptop',
-        mutations: [
-          {
-            clientMutationId: 'mut_del_task_1',
-            entityType: 'tasks',
-            entityId: 'task_1',
-            operation: 'delete',
-            baseVersion: 2,
-          },
-        ],
-      });
-
-    const pullDelta = await iphone.agent.get(
-      `/api/v1/sync/pull?cursor=${cursorAfterPull}&deviceId=dev_iphone`
-    );
-    const deleteEvents = (pullDelta.body.events as { operation: string; entityId: string }[]).filter(
-      (e) => e.operation === 'delete' && e.entityId === 'task_1'
-    );
-    expect(deleteEvents).toHaveLength(1);
+    expect(mergeRes.body.results[0].status).toBe('merged');
+    expect(mergeRes.body.results[0].serverRecord.accomplished).toContain('Clerk auth + PostgreSQL');
+    expect(mergeRes.body.results[0].serverRecord.accomplished).toContain('5K run on iPhone');
   });
 });

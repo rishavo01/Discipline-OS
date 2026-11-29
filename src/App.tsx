@@ -2,12 +2,18 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import type { ActivitySubTab, GrowthCategory, NavTab } from '@/types/domain';
 import { useAppBootstrap, useAppData } from '@/hooks/useAppData';
-import { useCloudSync } from '@/hooks/useCloudSync';
+import {
+  useClerkCloudSync,
+  useLocalOnlySyncController,
+  type CloudSyncController,
+} from '@/hooks/useCloudSync';
 import { useThemeSync } from '@/hooks/useThemeSync';
+import { isClerkConfigured } from '@/lib/clerkConfig';
 import { FloatingNavigation } from '@/components/premium/FloatingNavigation';
 import { QuickLogSheet } from '@/components/premium/QuickLogSheet';
 import { Skeleton } from '@/components/ui/primitives';
 import { TodayDashboard } from '@/features/today/TodayDashboard';
+import { AuthScreen } from '@/features/auth/AuthScreen';
 
 const FocusTimer = lazy(() =>
   import('@/components/premium/FocusTimer').then((m) => ({ default: m.FocusTimer }))
@@ -29,18 +35,18 @@ const ProfileSettingsView = lazy(() =>
 
 function AppSkeleton() {
   return (
-    <div className="min-h-dvh bg-[var(--bg-canvas)] p-6 max-w-5xl mx-auto space-y-6">
+    <div className="min-h-screen min-h-[100dvh] bg-[var(--bg-canvas)] p-6 safe-top-page max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div className="space-y-2">
           <Skeleton className="h-4 w-36 rounded-full" />
           <Skeleton className="h-9 w-56 rounded-2xl" />
         </div>
-        <Skeleton className="h-14 w-14 rounded-full" />
+        <Skeleton className="h-12 w-12 rounded-full" />
       </div>
-      <Skeleton className="h-56 w-full rounded-[32px]" />
+      <Skeleton className="h-44 w-full rounded-[30px]" />
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-64 rounded-[28px]" />
+          <Skeleton key={i} className="h-56 rounded-[28px]" />
         ))}
       </div>
     </div>
@@ -57,14 +63,14 @@ function TabFallback() {
   );
 }
 
-export function App() {
+function DisciplineAppShell({ sync }: { sync: CloudSyncController }) {
   const { ready, error } = useAppBootstrap();
   const data = useAppData();
-  const sync = useCloudSync();
 
   const [activeTab, setActiveTab] = useState<NavTab>('today');
   const [activitySubTab, setActivitySubTab] = useState<ActivitySubTab>('body');
   const [quickLogOpen, setQuickLogOpen] = useState(false);
+  const [allowOfflineLocalBypass, setAllowOfflineLocalBypass] = useState(false);
   const [preferredFocusCategory, setPreferredFocusCategory] = useState<
     GrowthCategory | undefined
   >(undefined);
@@ -77,7 +83,7 @@ export function App() {
 
   if (error) {
     return (
-      <div className="min-h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+      <div className="min-h-screen min-h-[100dvh] bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
         <div className="max-w-md rounded-[28px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 space-y-3 text-center">
           <h1 className="font-display text-lg font-bold">Local storage unavailable</h1>
           <p className="text-sm text-[var(--text-secondary)]">
@@ -88,8 +94,31 @@ export function App() {
     );
   }
 
-  if (!ready || data.isLoading) {
+  if (!ready || data.isLoading || (sync.clerkConfigured && !sync.authLoaded)) {
     return <AppSkeleton />;
+  }
+
+  // Protected route gate when Clerk is configured
+  const needsAuthScreen =
+    sync.clerkConfigured &&
+    !sync.isSignedIn &&
+    !(allowOfflineLocalBypass && sync.offlineLocalAccess);
+
+  if (needsAuthScreen) {
+    const isDark =
+      data.settings.theme === 'dark' ||
+      (data.settings.theme === 'system' &&
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+    return (
+      <AuthScreen
+        isDark={isDark}
+        isOnline={sync.isOnline}
+        hasCachedLocalAccount={sync.offlineLocalAccess}
+        onContinueOfflineLocal={() => setAllowOfflineLocalBypass(true)}
+      />
+    );
   }
 
   const handleQuickFocus = (category?: GrowthCategory) => {
@@ -101,6 +130,9 @@ export function App() {
     setActivitySubTab(subTab);
     setActiveTab('activity');
   };
+
+  const displayName = sync.user?.displayName || data.settings.userName;
+  const avatarUrl = sync.user?.avatarUrl || '/illustrations/profile-avatar.jpg';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -128,6 +160,8 @@ export function App() {
                   salesLeads={data.salesLeads}
                   journalEntries={data.journalEntries}
                   dataset={data.dataset}
+                  displayName={displayName}
+                  avatarUrl={avatarUrl}
                   onQuickFocus={handleQuickFocus}
                   onOpenModule={handleOpenModule}
                   onOpenProfile={() => setActiveTab('profile')}
@@ -213,6 +247,20 @@ export function App() {
       </FloatingNavigation>
     </MotionConfig>
   );
+}
+
+function ClerkEnabledApp() {
+  const sync = useClerkCloudSync();
+  return <DisciplineAppShell sync={sync} />;
+}
+
+function LocalOnlyApp() {
+  const sync = useLocalOnlySyncController();
+  return <DisciplineAppShell sync={sync} />;
+}
+
+export function App() {
+  return isClerkConfigured ? <ClerkEnabledApp /> : <LocalOnlyApp />;
 }
 
 export default App;

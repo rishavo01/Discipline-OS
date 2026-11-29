@@ -12,14 +12,11 @@
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "prisma:migrate:dev": "prisma migrate dev",
-    "prisma:migrate:deploy": "prisma migrate deploy",
-    "admin:create-owner": "tsx src/cli/createOwner.ts",
-    "admin:reset-password": "tsx src/cli/resetPassword.ts"
+    "prisma:migrate:deploy": "prisma migrate deploy"
   },
   "dependencies": {
+    "@clerk/express": "^2.1.99",
     "@prisma/client": "^6.16.0",
-    "argon2": "^0.44.0",
-    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^17.2.2",
     "express": "^5.1.0",
@@ -31,7 +28,6 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
-    "@types/cookie-parser": "^1.4.9",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
     "@types/multer": "^2.0.0",

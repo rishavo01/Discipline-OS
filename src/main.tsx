@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ClerkProvider } from '@clerk/react';
 import { registerSW } from 'virtual:pwa-register';
+import { CLERK_PUBLISHABLE_KEY, isClerkConfigured } from '@/lib/clerkConfig';
 import './index.css';
 import App from './App';
 
@@ -9,7 +11,6 @@ let swReloading = false;
 const updateSW = registerSW({
   immediate: true,
   onNeedRefresh() {
-    // Seamlessly activate new service worker on iPhone PWA without clearing IndexedDB
     void updateSW(true);
   },
   onRegisteredSW(_swUrl, registration) {
@@ -29,7 +30,6 @@ const updateSW = registerSW({
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (swReloading) return;
-    // Reload once when an updated service worker takes control so installed iOS PWAs pick up UI fixes cleanly
     if (navigator.serviceWorker.controller) {
       const key = 'dos-sw-reloaded-at';
       const last = Number(sessionStorage.getItem(key) ?? '0');
@@ -42,8 +42,16 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(
+const rootElement = document.getElementById('root')!;
+
+createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    {isClerkConfigured ? (
+      <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} afterSignOutUrl="/">
+        <App />
+      </ClerkProvider>
+    ) : (
+      <App />
+    )}
   </StrictMode>
 );

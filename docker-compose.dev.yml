@@ -1,5 +1,4 @@
-# Isolated Local Development Docker Compose for Discipline OS
-# Uses dedicated non-conflicting localhost port 5435 for PostgreSQL
+# Isolated Local Development Docker Compose for Discipline OS (Clerk + PostgreSQL)
 
 services:
   discipline-os-postgres-dev:
@@ -31,14 +30,13 @@ services:
     depends_on:
       discipline-os-postgres-dev:
         condition: service_healthy
+    env_file:
+      - .env
     environment:
       NODE_ENV: development
       PORT: 4000
       APP_URL: ${APP_URL:-http://localhost:5173}
       DATABASE_URL: postgresql://${POSTGRES_USER:-discipline_os_user}:${POSTGRES_PASSWORD:-discipline_os_dev_password}@discipline-os-postgres-dev:5432/${POSTGRES_DB:-discipline_os}?schema=public
-      SESSION_SECRET: ${SESSION_SECRET:-dev_only_replace_in_production_64_hex_chars_minimum}
-      COOKIE_SECURE: "false"
-      COOKIE_SAMESITE: lax
       STORAGE_DIR: /data/storage
     ports:
       - "127.0.0.1:4000:4000"

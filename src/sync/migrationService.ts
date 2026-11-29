@@ -5,7 +5,7 @@ import {
   type DisciplineOSDatabase,
   type SyncableTableName,
 } from '@/db/database';
-import { defaultApiClient, type ApiClient, type SyncPushMutationPayload } from '@/sync/apiClient';
+import { type ApiClient, type SyncPushMutationPayload } from '@/sync/apiClient';
 import { getOrCreateSyncMeta } from '@/sync/syncEngine';
 
 export interface LocalDataInventory {
@@ -57,7 +57,7 @@ export async function inspectExistingLocalData(
 export async function migrateExistingLocalData(
   userId: string,
   userEmail: string,
-  api: ApiClient = defaultApiClient,
+  api: ApiClient,
   database: DisciplineOSDatabase = db
 ): Promise<MigrationReport> {
   const meta = await getOrCreateSyncMeta(database);

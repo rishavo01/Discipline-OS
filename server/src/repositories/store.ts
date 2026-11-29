@@ -7,12 +7,11 @@ import type {
 
 export interface UserRecord {
   id: string;
+  clerkUserId: string;
   email: string;
-  passwordHash: string;
-  role: string;
-  isActive: boolean;
-  failedLoginAttempts: number;
-  lockedUntil: Date | null;
+  displayName: string;
+  avatarUrl: string;
+  timezone: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -27,20 +26,6 @@ export interface DeviceRecord {
   lastSeenAt: Date;
   createdAt: Date;
   updatedAt: Date;
-}
-
-export interface SessionRecord {
-  id: string;
-  userId: string;
-  deviceId: string | null;
-  tokenHash: string;
-  csrfToken: string;
-  ipAddress: string;
-  userAgent: string;
-  expiresAt: Date;
-  revokedAt: Date | null;
-  lastActiveAt: Date;
-  createdAt: Date;
 }
 
 export interface VoiceRecordingMeta {
@@ -61,23 +46,18 @@ export interface VoiceRecordingMeta {
 }
 
 export interface DataStore {
-  // Users
-  findUserByEmail(email: string): Promise<UserRecord | null>;
+  // Internal application user mapped to verified Clerk user ID
+  findUserByClerkId(clerkUserId: string): Promise<UserRecord | null>;
   findUserById(id: string): Promise<UserRecord | null>;
-  createUser(input: {
+  upsertUserByClerkId(input: {
+    clerkUserId: string;
     email: string;
-    passwordHash: string;
-    role?: string;
+    displayName: string;
+    avatarUrl: string;
+    timezone?: string;
   }): Promise<UserRecord>;
-  updateUserLoginFailure(
-    userId: string,
-    failedAttempts: number,
-    lockedUntil: Date | null
-  ): Promise<void>;
-  resetUserLoginFailures(userId: string): Promise<void>;
-  updateUserPassword(userId: string, passwordHash: string): Promise<void>;
 
-  // Devices & Sessions
+  // Sync Devices & Cursors
   upsertDevice(input: {
     id: string;
     userId: string;
@@ -88,22 +68,7 @@ export interface DataStore {
   listDevices(userId: string): Promise<DeviceRecord[]>;
   updateDeviceCursor(userId: string, deviceId: string, cursor: number): Promise<void>;
 
-  createSession(input: {
-    userId: string;
-    deviceId: string | null;
-    tokenHash: string;
-    csrfToken: string;
-    ipAddress: string;
-    userAgent: string;
-    expiresAt: Date;
-  }): Promise<SessionRecord>;
-  findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
-  touchSession(sessionId: string): Promise<void>;
-  listUserSessions(userId: string): Promise<SessionRecord[]>;
-  revokeSession(userId: string, sessionId: string): Promise<boolean>;
-  revokeAllUserSessions(userId: string, exceptSessionId?: string): Promise<number>;
-
-  // Generic Domain Entity Operations (strictly scoped by userId)
+  // Domain Entity Operations (strictly scoped by internal userId)
   listEntities(
     userId: string,
     entityType: SyncEntityType,

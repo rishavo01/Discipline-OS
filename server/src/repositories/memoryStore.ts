@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import type {
   DataStore,
   DeviceRecord,
-  SessionRecord,
   UserRecord,
   VoiceRecordingMeta,
 } from './store.js';
@@ -24,17 +23,11 @@ interface StoredEntity {
   data: Record<string, unknown>;
 }
 
-/**
- * Transactional in-memory implementation of DataStore preserving the exact
- * ownership, unique constraints, idempotency, monotonic cursor, tombstone,
- * and conflict semantics of PrismaDataStore for deterministic unit/API testing.
- */
 export class MemoryDataStore implements DataStore {
   private users = new Map<string, UserRecord>();
   private devices = new Map<string, DeviceRecord>();
-  private sessions = new Map<string, SessionRecord>();
-  private entities = new Map<string, StoredEntity>(); // key: `${userId}:${entityType}:${id}`
-  private syncOps = new Map<string, SyncMutationResult>(); // key: `${userId}:${clientMutationId}`
+  private entities = new Map<string, StoredEntity>();
+  private syncOps = new Map<string, SyncMutationResult>();
   private syncEvents: (SyncEventRecord & { userId: string })[] = [];
   private seqCounter = 0;
   private voiceMeta = new Map<string, VoiceRecordingMeta>();
@@ -43,10 +36,9 @@ export class MemoryDataStore implements DataStore {
     return `${userId}:${entityType}:${id}`;
   }
 
-  async findUserByEmail(email: string): Promise<UserRecord | null> {
-    const normalized = email.trim().toLowerCase();
+  async findUserByClerkId(clerkUserId: string): Promise<UserRecord | null> {
     for (const u of this.users.values()) {
-      if (u.email === normalized) return u;
+      if (u.clerkUserId === clerkUserId) return u;
     }
     return null;
   }
@@ -55,57 +47,36 @@ export class MemoryDataStore implements DataStore {
     return this.users.get(id) ?? null;
   }
 
-  async createUser(input: {
+  async upsertUserByClerkId(input: {
+    clerkUserId: string;
     email: string;
-    passwordHash: string;
-    role?: string;
+    displayName: string;
+    avatarUrl: string;
+    timezone?: string;
   }): Promise<UserRecord> {
-    const normalized = input.email.trim().toLowerCase();
-    const existing = await this.findUserByEmail(normalized);
-    if (existing) throw new Error('User email already exists');
+    const existing = await this.findUserByClerkId(input.clerkUserId);
     const now = new Date();
-    const record: UserRecord = {
+    if (existing) {
+      existing.email = input.email.toLowerCase();
+      existing.displayName = input.displayName || existing.displayName;
+      existing.avatarUrl = input.avatarUrl || existing.avatarUrl;
+      if (input.timezone) existing.timezone = input.timezone;
+      existing.updatedAt = now;
+      return existing;
+    }
+
+    const created: UserRecord = {
       id: crypto.randomUUID(),
-      email: normalized,
-      passwordHash: input.passwordHash,
-      role: input.role ?? 'owner',
-      isActive: true,
-      failedLoginAttempts: 0,
-      lockedUntil: null,
+      clerkUserId: input.clerkUserId,
+      email: input.email.toLowerCase(),
+      displayName: input.displayName,
+      avatarUrl: input.avatarUrl,
+      timezone: input.timezone ?? 'Asia/Kathmandu',
       createdAt: now,
       updatedAt: now,
     };
-    this.users.set(record.id, record);
-    return record;
-  }
-
-  async updateUserLoginFailure(
-    userId: string,
-    failedAttempts: number,
-    lockedUntil: Date | null
-  ): Promise<void> {
-    const u = this.users.get(userId);
-    if (!u) return;
-    u.failedLoginAttempts = failedAttempts;
-    u.lockedUntil = lockedUntil;
-    u.updatedAt = new Date();
-  }
-
-  async resetUserLoginFailures(userId: string): Promise<void> {
-    const u = this.users.get(userId);
-    if (!u) return;
-    u.failedLoginAttempts = 0;
-    u.lockedUntil = null;
-    u.updatedAt = new Date();
-  }
-
-  async updateUserPassword(userId: string, passwordHash: string): Promise<void> {
-    const u = this.users.get(userId);
-    if (!u) return;
-    u.passwordHash = passwordHash;
-    u.failedLoginAttempts = 0;
-    u.lockedUntil = null;
-    u.updatedAt = new Date();
+    this.users.set(created.id, created);
+    return created;
   }
 
   async upsertDevice(input: {
@@ -155,71 +126,6 @@ export class MemoryDataStore implements DataStore {
     }
   }
 
-  async createSession(input: {
-    userId: string;
-    deviceId: string | null;
-    tokenHash: string;
-    csrfToken: string;
-    ipAddress: string;
-    userAgent: string;
-    expiresAt: Date;
-  }): Promise<SessionRecord> {
-    const now = new Date();
-    const session: SessionRecord = {
-      id: crypto.randomUUID(),
-      userId: input.userId,
-      deviceId: input.deviceId,
-      tokenHash: input.tokenHash,
-      csrfToken: input.csrfToken,
-      ipAddress: input.ipAddress,
-      userAgent: input.userAgent,
-      expiresAt: input.expiresAt,
-      revokedAt: null,
-      lastActiveAt: now,
-      createdAt: now,
-    };
-    this.sessions.set(session.id, session);
-    return session;
-  }
-
-  async findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
-    for (const s of this.sessions.values()) {
-      if (s.tokenHash === tokenHash) return s;
-    }
-    return null;
-  }
-
-  async touchSession(sessionId: string): Promise<void> {
-    const s = this.sessions.get(sessionId);
-    if (s) s.lastActiveAt = new Date();
-  }
-
-  async listUserSessions(userId: string): Promise<SessionRecord[]> {
-    const now = Date.now();
-    return Array.from(this.sessions.values())
-      .filter((s) => s.userId === userId && !s.revokedAt && s.expiresAt.getTime() > now)
-      .sort((a, b) => b.lastActiveAt.getTime() - a.lastActiveAt.getTime());
-  }
-
-  async revokeSession(userId: string, sessionId: string): Promise<boolean> {
-    const s = this.sessions.get(sessionId);
-    if (!s || s.userId !== userId || s.revokedAt) return false;
-    s.revokedAt = new Date();
-    return true;
-  }
-
-  async revokeAllUserSessions(userId: string, exceptSessionId?: string): Promise<number> {
-    let count = 0;
-    const now = new Date();
-    for (const s of this.sessions.values()) {
-      if (s.userId === userId && !s.revokedAt && s.id !== exceptSessionId) {
-        s.revokedAt = now;
-        count++;
-      }
-    }
-    return count;
-  }
-
   async listEntities(
     userId: string,
     entityType: SyncEntityType,
@@ -263,7 +169,6 @@ export class MemoryDataStore implements DataStore {
     const existing = this.entities.get(key);
     const nowIso = new Date().toISOString();
 
-    // Check optimistic concurrency version conflict
     if (existing && mutation.baseVersion > 0 && mutation.baseVersion < existing.version) {
       if (
         mutation.entityType === 'journalEntries' &&
@@ -449,17 +354,13 @@ export class MemoryDataStore implements DataStore {
   async exportUserSnapshot(userId: string): Promise<Record<string, unknown>> {
     const snapshot: Record<string, unknown> = {
       app: 'Discipline OS',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
     };
     for (const t of SYNC_ENTITY_TYPES) {
       if (t === 'voiceRecordings') continue;
       const rows = await this.listEntities(userId, t);
-      if (t === 'settings' || t === 'activeTimer') {
-        snapshot[t] = rows[0] ?? null;
-      } else {
-        snapshot[t] = rows;
-      }
+      snapshot[t] = t === 'settings' || t === 'activeTimer' ? rows[0] ?? null : rows;
     }
     return snapshot;
   }

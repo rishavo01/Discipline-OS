@@ -105,6 +105,9 @@ export default defineConfig({
           if (id.includes('node_modules/motion')) {
             return 'motion';
           }
+          if (id.includes('node_modules/@clerk')) {
+            return 'clerk';
+          }
           if (id.includes('node_modules/dexie')) {
             return 'storage';
           }

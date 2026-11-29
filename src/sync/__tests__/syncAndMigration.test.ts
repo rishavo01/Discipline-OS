@@ -26,27 +26,23 @@ function createMockCloudServer(): ApiClient {
   const events: SyncPullEventItem[] = [];
 
   return {
-    async getMe() {
+    async getAccountMe() {
       return {
-        user: { id: 'owner_1', email: 'owner@discipline.local', role: 'owner' },
-        session: { id: 'sess_1', deviceId: 'dev_1', expiresAt: '2027-01-01T00:00:00Z' },
-        csrfToken: 'csrf_test',
+        user: {
+          id: 'internal_uuid_1',
+          clerkUserId: 'user_clerk_owner_1',
+          email: 'owner@discipline.local',
+          displayName: 'Owner',
+          avatarUrl: '',
+          timezone: 'Asia/Kathmandu',
+        },
+        sessionId: 'sess_clerk_1',
+        devices: [],
       };
     },
-    async login() {
-      return (await this.getMe())!;
-    },
-    async logout() {},
-    async logoutAll() {
-      return { revokedCount: 1 };
-    },
-    async changePassword() {
-      return { revokedOtherSessions: 0 };
-    },
-    async listSessions() {
+    async listDevices() {
       return [];
     },
-    async revokeSession() {},
     async pushSync({ mutations }: { mutations: SyncPushMutationPayload[] }) {
       const results: SyncPushResultItem[] = [];
       const nowIso = new Date().toISOString();

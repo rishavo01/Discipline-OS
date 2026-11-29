@@ -1,27 +1,18 @@
-export interface AuthUser {
-  id: string;
+export interface AccountUser {
+  id: string; // Internal PostgreSQL UUID
+  clerkUserId: string;
   email: string;
-  role: string;
+  displayName: string;
+  avatarUrl: string;
+  timezone: string;
 }
 
-export interface AuthSessionInfo {
+export interface SyncedDeviceItem {
   id: string;
-  deviceId: string | null;
-  expiresAt: string;
-  lastActiveAt?: string;
-}
-
-export interface ActiveSessionItem {
-  id: string;
-  isCurrent: boolean;
-  deviceId: string | null;
-  deviceName: string;
+  name: string;
   platform: string;
   syncCursor: number;
-  userAgent: string;
-  lastActiveAt: string;
-  expiresAt: string;
-  createdAt: string;
+  lastSeenAt: string;
 }
 
 export interface SyncPushMutationPayload {
@@ -68,23 +59,12 @@ export class ApiError extends Error {
 }
 
 export interface ApiClient {
-  getMe(): Promise<{ user: AuthUser; session: AuthSessionInfo; csrfToken: string } | null>;
-  login(input: {
-    email: string;
-    password: string;
-    deviceId: string;
-    deviceName: string;
-    platform: string;
-  }): Promise<{ user: AuthUser; session: AuthSessionInfo; csrfToken: string }>;
-  logout(): Promise<void>;
-  logoutAll(): Promise<{ revokedCount: number }>;
-  changePassword(input: {
-    currentPassword: string;
-    newPassword: string;
-    revokeOtherSessions: boolean;
-  }): Promise<{ revokedOtherSessions: number }>;
-  listSessions(): Promise<ActiveSessionItem[]>;
-  revokeSession(sessionId: string): Promise<void>;
+  getAccountMe(): Promise<{
+    user: AccountUser;
+    sessionId: string | null;
+    devices: SyncedDeviceItem[];
+  }>;
+  listDevices(): Promise<SyncedDeviceItem[]>;
   pushSync(input: {
     deviceId: string;
     deviceName: string;
@@ -103,37 +83,34 @@ export interface ApiClient {
   }>;
 }
 
-function readCookie(name: string): string {
-  if (typeof document === 'undefined') return '';
-  const match = document.cookie
-    .split('; ')
-    .find((row) => row.startsWith(`${name}=`));
-  return match ? decodeURIComponent(match.split('=').slice(1).join('=')) : '';
-}
+/**
+ * Authenticated API client powered by Clerk's `getToken()` session token API.
+ * Tokens are obtained fresh per request and NEVER persisted in localStorage or IndexedDB.
+ */
+export function createClerkApiClient(
+  getToken: () => Promise<string | null>,
+  baseUrl = '/api/v1'
+): ApiClient {
+  async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const token = await getToken();
+    if (!token) {
+      throw new ApiError(
+        401,
+        'SESSION_EXPIRED',
+        'Session expired or unavailable. Sign in again to continue syncing.'
+      );
+    }
 
-export function createHttpApiClient(baseUrl = '/api/v1'): ApiClient {
-  let memoryCsrfToken = '';
-
-  const getCsrf = () => memoryCsrfToken || readCookie('dos_csrf');
-
-  async function requestJson<T>(
-    path: string,
-    init: RequestInit = {}
-  ): Promise<T> {
-    const method = (init.method ?? 'GET').toUpperCase();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
       ...(init.headers as Record<string, string> | undefined),
     };
-    if (method !== 'GET' && method !== 'HEAD') {
-      const csrf = getCsrf();
-      if (csrf) headers['X-CSRF-Token'] = csrf;
-    }
 
     const res = await fetch(`${baseUrl}${path}`, {
       ...init,
       headers,
-      credentials: 'include', // HttpOnly session cookie, never localStorage
+      credentials: 'same-origin',
       cache: 'no-store',
     });
 
@@ -150,66 +127,13 @@ export function createHttpApiClient(baseUrl = '/api/v1'): ApiClient {
   }
 
   return {
-    async getMe() {
-      try {
-        const res = await requestJson<{
-          user: AuthUser;
-          session: AuthSessionInfo;
-          csrfToken: string;
-        }>('/auth/me');
-        memoryCsrfToken = res.csrfToken;
-        return res;
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          memoryCsrfToken = '';
-          return null;
-        }
-        throw err;
-      }
+    async getAccountMe() {
+      return requestJson('/account/me');
     },
 
-    async login(input) {
-      const res = await requestJson<{
-        user: AuthUser;
-        session: AuthSessionInfo;
-        csrfToken: string;
-      }>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(input),
-      });
-      memoryCsrfToken = res.csrfToken;
-      return res;
-    },
-
-    async logout() {
-      await requestJson('/auth/logout', { method: 'POST' });
-      memoryCsrfToken = '';
-    },
-
-    async logoutAll() {
-      const res = await requestJson<{ revokedCount: number }>('/auth/logout-all', {
-        method: 'POST',
-      });
-      memoryCsrfToken = '';
-      return res;
-    },
-
-    async changePassword(input) {
-      return requestJson<{ revokedOtherSessions: number }>('/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify(input),
-      });
-    },
-
-    async listSessions() {
-      const res = await requestJson<{ sessions: ActiveSessionItem[] }>('/auth/sessions');
-      return res.sessions;
-    },
-
-    async revokeSession(sessionId) {
-      await requestJson(`/auth/sessions/${encodeURIComponent(sessionId)}`, {
-        method: 'DELETE',
-      });
+    async listDevices() {
+      const res = await requestJson<{ devices: SyncedDeviceItem[] }>('/account/devices');
+      return res.devices;
     },
 
     async pushSync(input) {
@@ -229,5 +153,3 @@ export function createHttpApiClient(baseUrl = '/api/v1'): ApiClient {
     },
   };
 }
-
-export const defaultApiClient = createHttpApiClient();

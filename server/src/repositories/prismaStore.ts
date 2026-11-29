@@ -2,7 +2,6 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import type {
   DataStore,
   DeviceRecord,
-  SessionRecord,
   UserRecord,
   VoiceRecordingMeta,
 } from './store.js';
@@ -67,50 +66,35 @@ export class PrismaDataStore implements DataStore {
     this.prisma = prisma;
   }
 
-  async findUserByEmail(email: string): Promise<UserRecord | null> {
-    return this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+  async findUserByClerkId(clerkUserId: string): Promise<UserRecord | null> {
+    return this.prisma.user.findUnique({ where: { clerkUserId } });
   }
 
   async findUserById(id: string): Promise<UserRecord | null> {
     return this.prisma.user.findUnique({ where: { id } });
   }
 
-  async createUser(input: {
+  async upsertUserByClerkId(input: {
+    clerkUserId: string;
     email: string;
-    passwordHash: string;
-    role?: string;
+    displayName: string;
+    avatarUrl: string;
+    timezone?: string;
   }): Promise<UserRecord> {
-    return this.prisma.user.create({
-      data: {
-        email: input.email.trim().toLowerCase(),
-        passwordHash: input.passwordHash,
-        role: input.role ?? 'owner',
+    return this.prisma.user.upsert({
+      where: { clerkUserId: input.clerkUserId },
+      create: {
+        clerkUserId: input.clerkUserId,
+        email: input.email.toLowerCase(),
+        displayName: input.displayName,
+        avatarUrl: input.avatarUrl,
+        timezone: input.timezone ?? 'Asia/Kathmandu',
       },
-    });
-  }
-
-  async updateUserLoginFailure(
-    userId: string,
-    failedAttempts: number,
-    lockedUntil: Date | null
-  ): Promise<void> {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { failedLoginAttempts: failedAttempts, lockedUntil },
-    });
-  }
-
-  async resetUserLoginFailures(userId: string): Promise<void> {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { failedLoginAttempts: 0, lockedUntil: null },
-    });
-  }
-
-  async updateUserPassword(userId: string, passwordHash: string): Promise<void> {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
+      update: {
+        email: input.email.toLowerCase(),
+        displayName: input.displayName,
+        avatarUrl: input.avatarUrl,
+      },
     });
   }
 
@@ -159,60 +143,6 @@ export class PrismaDataStore implements DataStore {
       where: { id: deviceId, userId },
       data: { syncCursor: BigInt(cursor), lastSeenAt: new Date() },
     });
-  }
-
-  async createSession(input: {
-    userId: string;
-    deviceId: string | null;
-    tokenHash: string;
-    csrfToken: string;
-    ipAddress: string;
-    userAgent: string;
-    expiresAt: Date;
-  }): Promise<SessionRecord> {
-    return this.prisma.session.create({ data: input });
-  }
-
-  async findSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
-    return this.prisma.session.findUnique({ where: { tokenHash } });
-  }
-
-  async touchSession(sessionId: string): Promise<void> {
-    await this.prisma.session.update({
-      where: { id: sessionId },
-      data: { lastActiveAt: new Date() },
-    });
-  }
-
-  async listUserSessions(userId: string): Promise<SessionRecord[]> {
-    return this.prisma.session.findMany({
-      where: {
-        userId,
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { lastActiveAt: 'desc' },
-    });
-  }
-
-  async revokeSession(userId: string, sessionId: string): Promise<boolean> {
-    const res = await this.prisma.session.updateMany({
-      where: { id: sessionId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    return res.count > 0;
-  }
-
-  async revokeAllUserSessions(userId: string, exceptSessionId?: string): Promise<number> {
-    const res = await this.prisma.session.updateMany({
-      where: {
-        userId,
-        revokedAt: null,
-        ...(exceptSessionId ? { id: { not: exceptSessionId } } : {}),
-      },
-      data: { revokedAt: new Date() },
-    });
-    return res.count;
   }
 
   private async fetchRawRecord(

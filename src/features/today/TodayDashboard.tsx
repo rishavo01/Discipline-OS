@@ -59,6 +59,8 @@ interface TodayDashboardProps {
   salesLeads: SalesLead[];
   journalEntries: JournalEntry[];
   dataset: ActivityDataset;
+  displayName?: string;
+  avatarUrl?: string;
   onQuickFocus: (category?: GrowthCategory) => void;
   onOpenModule: (subTab: ActivitySubTab) => void;
   onOpenProfile: () => void;
@@ -74,6 +76,8 @@ export function TodayDashboard({
   salesLeads,
   journalEntries,
   dataset,
+  displayName,
+  avatarUrl,
   onQuickFocus,
   onOpenModule,
   onOpenProfile,
@@ -327,7 +331,7 @@ export function TodayDashboard({
           </div>
           <h1 className="font-display text-[26px] sm:text-[34px] lg:text-[38px] font-extrabold tracking-[-0.03em] leading-[1.08] text-[var(--text-primary)] truncate">
             {greeting}
-            {settings.userName ? `, ${settings.userName}` : ''}
+            {displayName || settings.userName ? `, ${displayName || settings.userName}` : ''}
           </h1>
         </div>
 
@@ -338,7 +342,7 @@ export function TodayDashboard({
           className="shrink-0 h-11 w-11 sm:h-13 sm:w-13 rounded-full overflow-hidden ring-2 ring-[var(--border-strong)] hover:ring-[var(--accent-primary)] transition-colors bg-[#1B1B1B]"
         >
           <img
-            src="/illustrations/profile-avatar.jpg"
+            src={avatarUrl || '/illustrations/profile-avatar.jpg'}
             alt="Profile avatar"
             className="h-full w-full object-cover"
           />

@@ -1,5 +1,4 @@
 import express, { type Express } from 'express';
-import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -7,17 +6,23 @@ import { pinoHttp } from 'pino-http';
 import type { AppConfig } from './config.js';
 import type { DataStore } from './repositories/store.js';
 import { createLogger } from './lib/logger.js';
-import { createAuthMiddleware } from './middleware/auth.js';
+import {
+  createClerkAuthStack,
+  type ClerkIdentityResolver,
+} from './middleware/clerkAuth.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { createAuthRouter } from './routes/auth.js';
+import { createAccountRouter } from './routes/account.js';
 import { createDomainRouter, createSyncRouter } from './routes/domainAndSync.js';
 import { createFilesRouter } from './routes/files.js';
 
-export function createApp(store: DataStore, config: AppConfig): Express {
+export function createApp(
+  store: DataStore,
+  config: AppConfig,
+  customIdentityResolver?: ClerkIdentityResolver
+): Express {
   const app = express();
   const logger = createLogger(config.LOG_LEVEL);
 
-  // Behind Nginx reverse proxy in production
   app.set('trust proxy', 1);
 
   app.use(
@@ -29,10 +34,10 @@ export function createApp(store: DataStore, config: AppConfig): Express {
 
   app.use(
     cors({
-      origin: config.APP_URL,
+      origin: config.authorizedParties,
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
     })
   );
 
@@ -43,17 +48,15 @@ export function createApp(store: DataStore, config: AppConfig): Express {
     })
   );
 
-  app.use(cookieParser());
   app.use(express.json({ limit: '4mb' }));
 
-  // Never allow caching of authenticated API responses in browsers or SW caches
+  // Never cache authenticated API responses in browsers or SW caches
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     next();
   });
 
-  // General API rate limit
   app.use(
     '/api',
     rateLimit({
@@ -69,18 +72,23 @@ export function createApp(store: DataStore, config: AppConfig): Express {
     res.json({
       status: 'ok',
       service: 'discipline-os-backend',
+      authProvider: 'clerk',
       timestamp: new Date().toISOString(),
     });
   });
 
-  // Auth routes
-  app.use('/api/v1/auth', createAuthRouter(store, config));
+  // Official Clerk Express middleware + protected routes
+  const { baseMiddleware, requireClerkAuth } = createClerkAuthStack(
+    store,
+    config,
+    customIdentityResolver
+  );
+  app.use(baseMiddleware);
 
-  // Protected routes (require valid HttpOnly session + CSRF token on mutations)
-  const { requireAuth, requireCsrf } = createAuthMiddleware(store, config);
-  app.use('/api/v1/sync', requireAuth, requireCsrf, createSyncRouter(store));
-  app.use('/api/v1/files', requireAuth, requireCsrf, createFilesRouter(store, config));
-  app.use('/api/v1', requireAuth, requireCsrf, createDomainRouter(store));
+  app.use('/api/v1/account', requireClerkAuth, createAccountRouter(store));
+  app.use('/api/v1/sync', requireClerkAuth, createSyncRouter(store));
+  app.use('/api/v1/files', requireClerkAuth, createFilesRouter(store, config));
+  app.use('/api/v1', requireClerkAuth, createDomainRouter(store));
 
   app.use(errorHandler);
   return app;

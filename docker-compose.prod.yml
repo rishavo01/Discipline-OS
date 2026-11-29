@@ -1,8 +1,8 @@
 # =============================================================================
 # Discipline OS — Isolated Production Docker Compose (/opt/discipline-os)
+# Clerk Authentication + Dedicated PostgreSQL + Private Storage
 # Completely isolated from MeroPharma (dedicated containers, network, volumes, DB).
-# PostgreSQL port 5432 is NEVER published to the host or public internet.
-# Frontend & Backend bind strictly to 127.0.0.1 and are proxied via host Nginx HTTPS.
+# PostgreSQL port 5432 is NEVER exposed publicly.
 # =============================================================================
 
 services:
@@ -46,8 +46,6 @@ services:
       NODE_ENV: production
       PORT: 4000
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@discipline-os-postgres:5432/${POSTGRES_DB}?schema=public
-      COOKIE_SECURE: "true"
-      COOKIE_SAMESITE: lax
       STORAGE_DIR: /data/storage
     ports:
       - "127.0.0.1:4005:4000"
@@ -71,6 +69,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
+      args:
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY}
     container_name: discipline-os-frontend
     restart: unless-stopped
     depends_on:

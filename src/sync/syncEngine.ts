@@ -9,7 +9,6 @@ import {
 } from '@/db/database';
 import {
   ApiError,
-  defaultApiClient,
   type ApiClient,
   type SyncPullEventItem,
   type SyncPushResultItem,
@@ -85,7 +84,7 @@ export async function getOrCreateSyncMeta(
  * 4. Marks lastSyncedAt ONLY after the server acknowledges both push and pull cleanly.
  */
 export async function runBidirectionalSync(
-  api: ApiClient = defaultApiClient,
+  api: ApiClient,
   database: DisciplineOSDatabase = db,
   options: { forceRetryFailed?: boolean; ownerUserId?: string; ownerEmail?: string } = {}
 ): Promise<SyncRunResult> {

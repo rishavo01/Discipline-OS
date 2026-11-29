@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth, useClerk, useUser } from '@clerk/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/database';
+import { isClerkConfigured } from '@/lib/clerkConfig';
 import {
-  defaultApiClient,
+  ApiError,
+  createClerkApiClient,
   type ApiClient,
-  type AuthUser,
+  type SyncedDeviceItem,
 } from '@/sync/apiClient';
 import {
   getOrCreateSyncMeta,
@@ -12,9 +15,21 @@ import {
   type SyncRunResult,
 } from '@/sync/syncEngine';
 
+export interface CloudUserProfile {
+  clerkUserId: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string;
+}
+
 export interface CloudSyncController {
-  user: AuthUser | null;
-  authChecked: boolean;
+  clerkConfigured: boolean;
+  authLoaded: boolean;
+  isSignedIn: boolean;
+  sessionExpired: boolean;
+  accessDeniedMessage: string | null;
+  offlineLocalAccess: boolean;
+  user: CloudUserProfile | null;
   isOnline: boolean;
   isSyncing: boolean;
   pendingCount: number;
@@ -23,17 +38,87 @@ export interface CloudSyncController {
   migratedAt: string | null;
   deviceId: string;
   deviceName: string;
-  login: (email: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
-  logoutAll: () => Promise<void>;
+  devices: SyncedDeviceItem[];
+  apiClient: ApiClient | null;
   syncNow: () => Promise<SyncRunResult>;
-  refreshAuth: () => Promise<void>;
+  openAccountManager: () => void;
+  signOut: () => Promise<void>;
+  refreshDevices: () => Promise<void>;
 }
 
-export function useCloudSync(api: ApiClient = defaultApiClient): CloudSyncController {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [authChecked, setAuthChecked] = useState(false);
+/**
+ * Local-only fallback controller used when VITE_CLERK_PUBLISHABLE_KEY is not set
+ * (e.g., unit tests or pure local-first development without Clerk keys).
+ */
+export function useLocalOnlySyncController(): CloudSyncController {
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const pendingCount = useLiveQuery(() => db.syncQueue.count(), []) ?? 0;
+  const syncMeta = useLiveQuery(
+    async () => (await db.syncMeta.get('sync-meta')) ?? null,
+    []
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  return {
+    clerkConfigured: false,
+    authLoaded: true,
+    isSignedIn: false,
+    sessionExpired: false,
+    accessDeniedMessage: null,
+    offlineLocalAccess: true,
+    user: null,
+    isOnline,
+    isSyncing: false,
+    pendingCount,
+    lastSyncedAt: syncMeta?.lastSyncedAt ?? null,
+    lastError: syncMeta?.lastError ?? null,
+    migratedAt: syncMeta?.migratedAt ?? null,
+    deviceId: syncMeta?.deviceId ?? '',
+    deviceName: syncMeta?.deviceName ?? 'Browser',
+    devices: [],
+    apiClient: null,
+    async syncNow() {
+      return {
+        ok: false,
+        pushed: 0,
+        pulled: 0,
+        conflicts: [],
+        merged: 0,
+        lastSyncedAt: null,
+        error: 'Configure VITE_CLERK_PUBLISHABLE_KEY to enable cloud sync.',
+      };
+    },
+    openAccountManager() {},
+    async signOut() {},
+    async refreshDevices() {},
+  };
+}
+
+/**
+ * Full Clerk-authenticated bidirectional sync controller.
+ * Must only be called inside `<ClerkProvider>`.
+ */
+export function useClerkCloudSync(): CloudSyncController {
+  const { isLoaded: authLoaded, isSignedIn, userId, getToken } = useAuth();
+  const { user: clerkUser } = useUser();
+  const clerk = useClerk();
+
   const [isSyncing, setIsSyncing] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null);
+  const [devices, setDevices] = useState<SyncedDeviceItem[]>([]);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -46,8 +131,46 @@ export function useCloudSync(api: ApiClient = defaultApiClient): CloudSyncContro
     []
   );
 
+  const apiClient = useMemo(
+    () => (isSignedIn ? createClerkApiClient(() => getToken()) : null),
+    [isSignedIn, getToken]
+  );
+
+  const profile: CloudUserProfile | null = useMemo(() => {
+    if (!isSignedIn || !userId) return null;
+    const email = clerkUser?.primaryEmailAddress?.emailAddress ?? '';
+    const displayName =
+      clerkUser?.fullName ||
+      clerkUser?.firstName ||
+      clerkUser?.username ||
+      email.split('@')[0] ||
+      'Owner';
+    return {
+      clerkUserId: userId,
+      email,
+      displayName,
+      avatarUrl: clerkUser?.imageUrl ?? '',
+    };
+  }, [isSignedIn, userId, clerkUser]);
+
+  const refreshDevices = useCallback(async () => {
+    if (!apiClient || !navigator.onLine) return;
+    try {
+      const me = await apiClient.getAccountMe();
+      setDevices(me.devices);
+      setSessionExpired(false);
+      setAccessDeniedMessage(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setSessionExpired(true);
+      } else if (err instanceof ApiError && err.status === 403) {
+        setAccessDeniedMessage(err.message);
+      }
+    }
+  }, [apiClient]);
+
   const syncNow = useCallback(async (): Promise<SyncRunResult> => {
-    if (!user || syncingRef.current) {
+    if (!apiClient || !profile || syncingRef.current) {
       return {
         ok: false,
         pushed: 0,
@@ -55,62 +178,67 @@ export function useCloudSync(api: ApiClient = defaultApiClient): CloudSyncContro
         conflicts: [],
         merged: 0,
         lastSyncedAt: syncMeta?.lastSyncedAt ?? null,
-        error: !user ? 'Sign in to synchronize with your cloud server.' : undefined,
+        error: !profile ? 'Sign in with Clerk to synchronize.' : undefined,
+      };
+    }
+
+    if (!navigator.onLine) {
+      return {
+        ok: false,
+        pushed: 0,
+        pulled: 0,
+        conflicts: [],
+        merged: 0,
+        lastSyncedAt: syncMeta?.lastSyncedAt ?? null,
+        error: 'Offline — changes remain safely queued in IndexedDB.',
       };
     }
 
     syncingRef.current = true;
     setIsSyncing(true);
     try {
-      return await runBidirectionalSync(api, db, {
+      await getOrCreateSyncMeta(db);
+      const res = await runBidirectionalSync(apiClient, db, {
         forceRetryFailed: true,
-        ownerUserId: user.id,
-        ownerEmail: user.email,
+        ownerUserId: profile.clerkUserId,
+        ownerEmail: profile.email,
       });
+      if (res.ok) {
+        setSessionExpired(false);
+        setAccessDeniedMessage(null);
+      } else if (res.error?.toLowerCase().includes('session') || res.error?.includes('401')) {
+        setSessionExpired(true);
+      }
+      return res;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setSessionExpired(true);
+      } else if (err instanceof ApiError && err.status === 403) {
+        setAccessDeniedMessage(err.message);
+      }
+      return {
+        ok: false,
+        pushed: 0,
+        pulled: 0,
+        conflicts: [],
+        merged: 0,
+        lastSyncedAt: syncMeta?.lastSyncedAt ?? null,
+        error: err instanceof Error ? err.message : 'Sync failed',
+      };
     } finally {
       syncingRef.current = false;
       setIsSyncing(false);
     }
-  }, [api, user, syncMeta?.lastSyncedAt]);
-
-  const refreshAuth = useCallback(async () => {
-    try {
-      const me = await api.getMe();
-      setUser(me?.user ?? null);
-    } catch {
-      // Backend offline or unreachable in pure local-first mode — stay offline gracefully
-      setUser(null);
-    } finally {
-      setAuthChecked(true);
-    }
-  }, [api]);
-
-  useEffect(() => {
-    let active = true;
-    api
-      .getMe()
-      .then((me) => {
-        if (active) setUser(me?.user ?? null);
-      })
-      .catch(() => {
-        if (active) setUser(null);
-      })
-      .finally(() => {
-        if (active) setAuthChecked(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [api]);
+  }, [apiClient, profile, syncMeta?.lastSyncedAt]);
 
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
-      if (user) void syncNow();
+      if (isSignedIn) void syncNow();
     };
     const onOffline = () => setIsOnline(false);
     const onVisibility = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine && user) {
+      if (document.visibilityState === 'visible' && navigator.onLine && isSignedIn) {
         void syncNow();
       }
     };
@@ -123,52 +251,54 @@ export function useCloudSync(api: ApiClient = defaultApiClient): CloudSyncContro
       window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [user, syncNow]);
+  }, [isSignedIn, syncNow]);
 
-  // Auto-sync shortly after user logs in or new local changes are queued while online
+  // Verify account & load devices once signed in online
   useEffect(() => {
-    if (!user || !isOnline || pendingCount === 0) return;
+    let active = true;
+    if (!isSignedIn || !isOnline || !apiClient) {
+      return () => {
+        active = false;
+      };
+    }
+    apiClient
+      .getAccountMe()
+      .then((me) => {
+        if (!active) return;
+        setDevices(me.devices);
+        setSessionExpired(false);
+        setAccessDeniedMessage(null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setSessionExpired(true);
+        } else if (err instanceof ApiError && err.status === 403) {
+          setAccessDeniedMessage(err.message);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSignedIn, isOnline, apiClient]);
+
+  // Auto-sync queued offline changes when online & authenticated
+  useEffect(() => {
+    if (!isSignedIn || !isOnline || pendingCount === 0 || sessionExpired) return;
     const timer = window.setTimeout(() => {
       void syncNow();
     }, 1800);
     return () => window.clearTimeout(timer);
-  }, [user, isOnline, pendingCount, syncNow]);
-
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const meta = await getOrCreateSyncMeta(db);
-      const res = await api.login({
-        email,
-        password,
-        deviceId: meta.deviceId,
-        deviceName: meta.deviceName,
-        platform: /iPhone|iPad|iPod/i.test(navigator.userAgent ?? '') ? 'ios' : 'web',
-      });
-      setUser(res.user);
-      setAuthChecked(true);
-    },
-    [api]
-  );
-
-  const logout = useCallback(async () => {
-    try {
-      await api.logout();
-    } finally {
-      setUser(null);
-    }
-  }, [api]);
-
-  const logoutAll = useCallback(async () => {
-    try {
-      await api.logoutAll();
-    } finally {
-      setUser(null);
-    }
-  }, [api]);
+  }, [isSignedIn, isOnline, pendingCount, sessionExpired, syncNow]);
 
   return {
-    user,
-    authChecked,
+    clerkConfigured: isClerkConfigured,
+    authLoaded,
+    isSignedIn: Boolean(isSignedIn),
+    sessionExpired,
+    accessDeniedMessage,
+    offlineLocalAccess: !isOnline && Boolean(syncMeta?.ownerUserId),
+    user: profile,
     isOnline,
     isSyncing,
     pendingCount,
@@ -177,10 +307,13 @@ export function useCloudSync(api: ApiClient = defaultApiClient): CloudSyncContro
     migratedAt: syncMeta?.migratedAt ?? null,
     deviceId: syncMeta?.deviceId ?? '',
     deviceName: syncMeta?.deviceName ?? 'Browser',
-    login,
-    logout,
-    logoutAll,
+    devices,
+    apiClient,
     syncNow,
-    refreshAuth,
+    openAccountManager: () => clerk.openUserProfile(),
+    signOut: async () => {
+      await clerk.signOut();
+    },
+    refreshDevices,
   };
 }

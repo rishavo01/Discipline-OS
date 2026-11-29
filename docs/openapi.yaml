@@ -1,37 +1,24 @@
 openapi: 3.1.0
 info:
-  title: Discipline OS REST & Sync API
-  version: 1.0.0
+  title: Discipline OS REST & Sync API (Clerk Authenticated)
+  version: 2.0.0
   description: >
-    Self-hosted Express + Prisma + PostgreSQL API for Discipline OS.
-    Uses HttpOnly session cookies (`dos_session`) and CSRF double-submit header (`X-CSRF-Token`)
-    for all state-changing routes. Never exposes cross-user data or public registration by default.
+    Self-hosted Express + Prisma + PostgreSQL API authenticated via official `@clerk/express`.
+    Clients obtain short-lived Clerk session tokens using `useAuth().getToken()` and pass
+    `Authorization: Bearer <token>`. Backend verifies the Clerk JWT, enforces the personal
+    account allowlist, maps `clerkUserId` to an internal PostgreSQL User UUID, and scopes
+    every database operation strictly to that internal user ID.
 servers:
   - url: /api/v1
-    description: Same-origin reverse-proxied API (Nginx in prod, Vite proxy in dev)
 
 components:
   securitySchemes:
-    sessionCookie:
-      type: apiKey
-      in: cookie
-      name: dos_session
-    csrfHeader:
-      type: apiKey
-      in: header
-      name: X-CSRF-Token
+    clerkBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
 
   schemas:
-    ErrorResponse:
-      type: object
-      properties:
-        error:
-          type: object
-          properties:
-            code: { type: string }
-            message: { type: string }
-            details: {}
-
     SyncMutation:
       type: object
       required: [clientMutationId, entityType, entityId, operation]
@@ -65,82 +52,28 @@ paths:
     get:
       summary: Service health check
       responses:
-        '200':
-          description: Backend healthy
+        '200': { description: Backend healthy }
 
-  /auth/login:
-    post:
-      summary: Authenticate owner with email & Argon2id password
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, password]
-              properties:
-                email: { type: string, format: email }
-                password: { type: string, minLength: 8 }
-                deviceId: { type: string }
-                deviceName: { type: string }
-                platform: { type: string }
-      responses:
-        '200': { description: Authenticated; sets HttpOnly `dos_session` and `dos_csrf` cookies }
-        '401': { description: Invalid credentials }
-        '429': { description: Rate limited or account locked }
-
-  /auth/me:
+  /account/me:
     get:
-      summary: Get current authenticated user & session
-      security: [{ sessionCookie: [] }]
+      summary: Get internal PostgreSQL User profile & synced devices for verified Clerk session
+      security: [{ clerkBearer: [] }]
       responses:
-        '200': { description: Authenticated user and CSRF token }
-        '401': { description: Unauthenticated }
+        '200': { description: Internal user profile + synced devices }
+        '401': { description: Missing or expired Clerk session token }
+        '403': { description: Account not on approved personal allowlist }
 
-  /auth/logout:
-    post:
-      summary: Revoke current session and clear cookies
-      security: [{ sessionCookie: [], csrfHeader: [] }]
-      responses:
-        '200': { description: Logged out }
-
-  /auth/logout-all:
-    post:
-      summary: Revoke all sessions across all devices
-      security: [{ sessionCookie: [], csrfHeader: [] }]
-      responses:
-        '200': { description: All sessions revoked }
-
-  /auth/change-password:
-    post:
-      summary: Change password and optionally revoke other sessions
-      security: [{ sessionCookie: [], csrfHeader: [] }]
-      responses:
-        '200': { description: Password updated }
-
-  /auth/sessions:
+  /account/devices:
     get:
-      summary: List active devices and sessions
-      security: [{ sessionCookie: [] }]
+      summary: List synced devices and monotonic cursors
+      security: [{ clerkBearer: [] }]
       responses:
-        '200': { description: Active sessions list }
-
-  /auth/sessions/{sessionId}:
-    delete:
-      summary: Revoke a single session by ID
-      security: [{ sessionCookie: [], csrfHeader: [] }]
-      parameters:
-        - name: sessionId
-          in: path
-          required: true
-          schema: { type: string }
-      responses:
-        '200': { description: Session revoked }
+        '200': { description: Device list }
 
   /sync/push:
     post:
       summary: Idempotent transactional batch push from local Dexie mutation queue
-      security: [{ sessionCookie: [], csrfHeader: [] }]
+      security: [{ clerkBearer: [] }]
       requestBody:
         required: true
         content:
@@ -161,7 +94,7 @@ paths:
   /sync/pull:
     get:
       summary: Incremental pull using monotonic server cursor
-      security: [{ sessionCookie: [] }]
+      security: [{ clerkBearer: [] }]
       parameters:
         - name: cursor
           in: query
@@ -178,26 +111,26 @@ paths:
   /sync/status:
     get:
       summary: Device cursors and sync metadata
-      security: [{ sessionCookie: [] }]
+      security: [{ clerkBearer: [] }]
       responses:
         '200': { description: Sync status }
 
   /files/voice:
     get:
       summary: List authenticated user's English speaking voice recordings
-      security: [{ sessionCookie: [] }]
+      security: [{ clerkBearer: [] }]
       responses:
         '200': { description: Metadata list }
     post:
       summary: Upload private voice recording (multipart/form-data field `audio`)
-      security: [{ sessionCookie: [], csrfHeader: [] }]
+      security: [{ clerkBearer: [] }]
       responses:
         '201': { description: Recording saved privately }
 
   /files/voice/{id}/download:
     get:
       summary: Authenticated private download of audio file
-      security: [{ sessionCookie: [] }]
+      security: [{ clerkBearer: [] }]
       parameters:
         - name: id
           in: path
@@ -210,13 +143,13 @@ paths:
   /backup/export:
     get:
       summary: Export full JSON snapshot for authenticated user
-      security: [{ sessionCookie: [] }]
+      security: [{ clerkBearer: [] }]
       responses:
         '200': { description: Full JSON backup }
 
   /analytics/summary:
     get:
-      summary: Live calculated aggregate metrics from PostgreSQL records
-      security: [{ sessionCookie: [] }]
+      summary: Live computed metrics from PostgreSQL records
+      security: [{ clerkBearer: [] }]
       responses:
         '200': { description: Live computed totals }
