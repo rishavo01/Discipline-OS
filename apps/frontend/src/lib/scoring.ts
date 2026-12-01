@@ -296,7 +296,7 @@ export function computeStreaks(todayStr: string, data: ActivityDataset): StreakM
 
   const sortedDates = Array.from(allDates).sort();
   const earliest = sortedDates[0] < todayStr ? sortedDates[0] : todayStr;
-  const spanDays = Math.min(365, Math.max(0, daysBetween(earliest, todayStr)) + 1);
+  const spanDays = Math.max(0, daysBetween(earliest, todayStr)) + 1;
 
   const summaries: DaySummary[] = [];
   for (let i = 0; i < spanDays; i++) {

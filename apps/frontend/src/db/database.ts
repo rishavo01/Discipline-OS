@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from 'dexie';
+import Dexie, { type EntityTable, type Transaction } from 'dexie';
 import {
   SYNCABLE_CLIENT_TABLES,
   type SyncableTableName,
@@ -227,11 +227,12 @@ export class DisciplineOSDatabase extends Dexie {
     entityType: SyncableTableName,
     entityId: string,
     operation: 'upsert' | 'delete',
+    transaction: Transaction,
     payload?: Record<string, unknown>
   ): void {
     if (this.suppressSyncCapture) return;
-    // Queue outside the triggering transaction to keep UI mutations completely non-blocking
-    queueMicrotask(() => {
+    // Aborted writes must never enter the upload queue.
+    transaction.on('complete', () => {
       void this.recordMutationToQueue(entityType, entityId, operation, payload);
     });
   }
@@ -243,37 +244,48 @@ export class DisciplineOSDatabase extends Dexie {
     payload?: Record<string, unknown>
   ): Promise<void> {
     try {
-      const verRec = await this.entityVersions.get(`${entityType}:${entityId}`);
-      const baseVersion = verRec?.version ?? 0;
+      await this.transaction('rw', this.entityVersions, this.syncQueue, async () => {
+        const verRec = await this.entityVersions.get(`${entityType}:${entityId}`);
+        const baseVersion = verRec?.version ?? 0;
 
-      // Coalesce multiple pending offline edits for the same entity into one clean mutation
-      const existingPending = await this.syncQueue
-        .where('entityId')
-        .equals(entityId)
-        .filter((q) => q.entityType === entityType && q.status === 'pending')
-        .first();
+        // Coalesce multiple pending offline edits for the same entity into one clean mutation
+        const existingPending = await this.syncQueue
+          .where('entityId')
+          .equals(entityId)
+          .filter((q) => q.entityType === entityType)
+          .first();
 
-      if (existingPending) {
-        await this.syncQueue.update(existingPending.id, {
+        if (existingPending) {
+          // A changed payload needs a new idempotency key, even if the previous
+          // request is in flight or its response was lost.
+          await this.syncQueue.delete(existingPending.id);
+          await this.syncQueue.put({
+            ...existingPending,
+            id: createId('mut'),
+            operation,
+            payload: operation === 'upsert' ? payload : undefined,
+            baseVersion,
+            attempts: 0,
+            status: 'pending',
+            lastError: null,
+            nextRetryAt: 0,
+          });
+          return;
+        }
+
+        await this.syncQueue.put({
+          id: createId('mut'),
+          entityType,
+          entityId,
           operation,
+          baseVersion,
           payload: operation === 'upsert' ? payload : undefined,
+          attempts: 0,
           nextRetryAt: 0,
+          status: 'pending',
+          lastError: null,
+          createdAt: new Date().toISOString(),
         });
-        return;
-      }
-
-      await this.syncQueue.put({
-        id: createId('mut'),
-        entityType,
-        entityId,
-        operation,
-        baseVersion,
-        payload: operation === 'upsert' ? payload : undefined,
-        attempts: 0,
-        nextRetryAt: 0,
-        status: 'pending',
-        lastError: null,
-        createdAt: new Date().toISOString(),
       });
     } catch {
       // Never crash local-first writes if DB is closing/resetting
@@ -284,23 +296,26 @@ export class DisciplineOSDatabase extends Dexie {
     for (const tableName of SYNCABLE_TABLES) {
       const table = this.table(tableName);
 
-      table.hook('creating', (_primKey, obj: Record<string, unknown>) => {
+      table.hook('creating', (_primKey, obj: Record<string, unknown>, transaction) => {
         const entityId = String(obj.id ?? _primKey ?? '');
         if (!entityId) return;
-        this.enqueueLocalMutation(tableName, entityId, 'upsert', { ...obj });
+        this.enqueueLocalMutation(tableName, entityId, 'upsert', transaction, { ...obj });
       });
 
-      table.hook('updating', (modifications, primKey, obj: Record<string, unknown>) => {
+      table.hook('updating', (modifications, primKey, obj: Record<string, unknown>, transaction) => {
         const entityId = String(obj.id ?? primKey ?? '');
         if (!entityId) return;
-        const merged = { ...obj, ...(modifications as Record<string, unknown>) };
-        this.enqueueLocalMutation(tableName, entityId, 'upsert', merged);
+        const merged = structuredClone(obj);
+        for (const [path, value] of Object.entries(modifications)) {
+          Dexie.setByKeyPath(merged, path, value);
+        }
+        this.enqueueLocalMutation(tableName, entityId, 'upsert', transaction, merged);
       });
 
-      table.hook('deleting', (primKey, obj: Record<string, unknown>) => {
+      table.hook('deleting', (primKey, obj: Record<string, unknown>, transaction) => {
         const entityId = String(obj?.id ?? primKey ?? '');
         if (!entityId) return;
-        this.enqueueLocalMutation(tableName, entityId, 'delete');
+        this.enqueueLocalMutation(tableName, entityId, 'delete', transaction);
       });
     }
   }

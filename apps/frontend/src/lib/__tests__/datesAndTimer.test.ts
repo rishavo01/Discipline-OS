@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, formatLocalDate, getChallengeDay } from '@/lib/dates';
+import { addDays, daysBetween, formatLocalDate, getChallengeDay, isValidDateStr } from '@/lib/dates';
 import {
   getElapsedFocusSeconds,
   getRemainingFocusSeconds,
@@ -8,6 +8,13 @@ import {
 import { createDefaultTimerState } from '@/db/database';
 
 describe('Timezone date utilities (Asia/Kathmandu)', () => {
+  it('rejects impossible calendar dates and accepts leap days', () => {
+    for (const date of ['2026-02-29', '2026-04-31', '2026-00-10', '2026-01-00', '2026-13-01', 'bad']) {
+      expect(isValidDateStr(date)).toBe(false);
+    }
+    expect(isValidDateStr('2028-02-29')).toBe(true);
+    expect(isValidDateStr('2026-12-01')).toBe(true);
+  });
   it('computes Asia/Kathmandu local date accurately across UTC midnight boundary', () => {
     // 2026-11-29T19:00:00Z is 2026-11-30 00:45:00 in Asia/Kathmandu (+05:45)
     const utcDate = new Date('2026-11-29T19:00:00Z');

@@ -61,6 +61,18 @@ export async function migrateExistingLocalData(
   database: DisciplineOSDatabase = db
 ): Promise<MigrationReport> {
   const meta = await getOrCreateSyncMeta(database);
+  if (meta.ownerUserId && meta.ownerUserId !== userId) {
+    return {
+      ok: false,
+      totalEligible: 0,
+      uploadedApplied: 0,
+      alreadyMigratedDuplicate: 0,
+      mergedCount: 0,
+      conflictCount: 0,
+      verifiedAt: new Date().toISOString(),
+      error: 'Local IndexedDB belongs to a different account. Export a backup and reset local data before migrating.',
+    };
+  }
   const mutations: SyncPushMutationPayload[] = [];
 
   for (const tableName of SYNCABLE_TABLES) {
@@ -83,7 +95,6 @@ export async function migrateExistingLocalData(
   let alreadyMigratedDuplicate = 0;
   let mergedCount = 0;
   let conflictCount = 0;
-  let maxSeq = meta.lastCursor;
 
   try {
     for (let i = 0; i < mutations.length; i += MIGRATION_BATCH_SIZE) {
@@ -95,8 +106,13 @@ export async function migrateExistingLocalData(
         mutations: batch,
       });
 
+      if (res.results.length !== batch.length || batch.some((mutation) =>
+        !res.results.some((item) => item.clientMutationId === mutation.clientMutationId)
+      )) {
+        throw new Error('Migration acknowledgement incomplete — safe to retry.');
+      }
+
       for (const item of res.results) {
-        if (item.serverSeq > maxSeq) maxSeq = item.serverSeq;
         if (item.status === 'applied') uploadedApplied++;
         else if (item.status === 'duplicate') alreadyMigratedDuplicate++;
         else if (item.status === 'merged') mergedCount++;
@@ -116,9 +132,7 @@ export async function migrateExistingLocalData(
     await database.syncMeta.update('sync-meta', {
       ownerUserId: userId,
       ownerEmail: userEmail,
-      lastCursor: maxSeq,
       migratedAt: verifiedAt,
-      lastSyncedAt: verifiedAt,
       lastError: null,
     });
 

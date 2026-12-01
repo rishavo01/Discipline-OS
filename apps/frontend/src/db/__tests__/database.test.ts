@@ -71,4 +71,19 @@ describe('IndexedDB persistence, MeroPharma default, export & import', () => {
       /Invalid backup file/
     );
   });
+
+  it('rejects malformed records and impossible dates before replacing local data', async () => {
+    testDb = new DisciplineOSDatabase(`TestDB_${Date.now()}_invalid_records`);
+    await initializeDatabase(testDb);
+    const backup = await exportAllData(testDb);
+    for (const invalid of [
+      { ...backup, codingLogs: [{ id: 'broken', durationMinutes: 'oops' }] },
+      { ...backup, tasks: [null] },
+      { ...backup, settings: { ...backup.settings, challengeStartDate: '2026-02-30' } },
+    ]) {
+      await expect(importAllData(invalid, testDb)).rejects.toThrow(/Invalid backup file/);
+      expect(await testDb.codingProjects.count()).toBe(1);
+      expect((await testDb.settings.get('app-settings'))?.challengeStartDate).toBe(backup.settings.challengeStartDate);
+    }
+  });
 });

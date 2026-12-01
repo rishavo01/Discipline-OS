@@ -43,6 +43,12 @@ async function applyPulledEventLocally(
   if (!isSyncableTable(ev.entityType)) return;
   const table = database.table(ev.entityType);
 
+  const knownVersion = await database.entityVersions.get(`${ev.entityType}:${ev.entityId}`);
+  if (knownVersion && knownVersion.version >= ev.version) return;
+  const pending = await database.syncQueue.where('entityId').equals(ev.entityId)
+    .filter((item) => item.entityType === ev.entityType).count();
+  if (pending > 0) return;
+
   database.suppressSyncCapture = true;
   try {
     if (ev.operation === 'delete' || ev.deletedAt) {
@@ -148,6 +154,12 @@ export async function runBidirectionalSync(
         })),
       });
 
+      if (res.results.length !== batch.length || batch.some((mutation) =>
+        !res.results.some((item) => item.clientMutationId === mutation.id)
+      )) {
+        throw new Error('Sync acknowledgement incomplete — changes remain queued.');
+      }
+
       for (const itemResult of res.results) {
         if (itemResult.status === 'applied' || itemResult.status === 'duplicate') {
           await database.syncQueue.delete(itemResult.clientMutationId);
@@ -159,6 +171,9 @@ export async function runBidirectionalSync(
               version: itemResult.version,
               updatedAt: res.serverTime,
             });
+            await database.syncQueue.where('entityId').equals(itemResult.entityId)
+              .filter((item) => item.entityType === itemResult.entityType)
+              .modify({ baseVersion: itemResult.version });
           }
           pushed++;
         } else if (itemResult.status === 'merged') {

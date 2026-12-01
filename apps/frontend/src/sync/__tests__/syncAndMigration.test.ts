@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DisciplineOSDatabase, initializeDatabase } from '@/db/database';
 import type {
   ApiClient,
@@ -182,6 +182,146 @@ function createMockCloudServer(): ApiClient {
 }
 
 const dbsToClean: DisciplineOSDatabase[] = [];
+
+async function createTestDatabase() {
+  const database = new DisciplineOSDatabase(`Regression_${crypto.randomUUID()}`);
+  dbsToClean.push(database);
+  await initializeDatabase(database);
+  return database;
+}
+
+function task(title = 'Original task') {
+  return {
+    id: 'task_race', title, date: '2026-12-01', category: 'coding' as const,
+    completed: false, completedAt: null, important: false, notes: '',
+    createdAt: '2026-12-01T00:00:00Z',
+  };
+}
+
+async function waitForTaskQueue(database: DisciplineOSDatabase, title: string) {
+  await vi.waitFor(async () => {
+    const queued = await database.syncQueue.where('entityId').equals('task_race').toArray();
+    expect(queued).toHaveLength(1);
+    expect(queued[0].payload?.title).toBe(title);
+  });
+}
+
+describe('Sync regression coverage', () => {
+  it('preserves an edit made while its previous payload is uploading', async () => {
+    const database = await createTestDatabase();
+    const server = createMockCloudServer();
+    await database.tasks.put(task());
+    await waitForTaskQueue(database, 'Original task');
+    const api: ApiClient = {
+      ...server,
+      async pushSync(input) {
+        await database.tasks.update('task_race', { title: 'Edited during upload' });
+        await waitForTaskQueue(database, 'Edited during upload');
+        return server.pushSync(input);
+      },
+    };
+    expect((await runBidirectionalSync(api, database)).ok).toBe(true);
+    expect((await database.tasks.get('task_race'))?.title).toBe('Edited during upload');
+    const queued = await database.syncQueue.toArray();
+    expect(queued).toHaveLength(1);
+    expect(queued[0].baseVersion).toBe(1);
+    await runBidirectionalSync(server, database);
+    const otherDevice = await createTestDatabase();
+    await runBidirectionalSync(server, otherDevice);
+    expect((await otherDevice.tasks.get('task_race'))?.title).toBe('Edited during upload');
+  });
+
+  it('does not upload writes from an aborted transaction', async () => {
+    const database = await createTestDatabase();
+    await expect(database.transaction('rw', database.tasks, async () => {
+      await database.tasks.put(task());
+      throw new Error('Abort');
+    })).rejects.toThrow('Abort');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(await database.tasks.count()).toBe(0);
+    expect(await database.syncQueue.count()).toBe(0);
+  });
+
+  it('replaces failed mutations with the latest edit and a fresh retry budget', async () => {
+    const database = await createTestDatabase();
+    await database.tasks.put(task());
+    await waitForTaskQueue(database, 'Original task');
+    const original = (await database.syncQueue.toArray())[0];
+    await database.syncQueue.update(original.id, { status: 'failed', attempts: 6, lastError: 'Offline' });
+    await database.tasks.update('task_race', { title: 'Retry latest edit' });
+    await waitForTaskQueue(database, 'Retry latest edit');
+    const queued = (await database.syncQueue.toArray())[0];
+    expect(queued.id).not.toBe(original.id);
+    expect(queued.status).toBe('pending');
+    expect(queued.attempts).toBe(0);
+    expect(queued.lastError).toBeNull();
+  });
+
+  it('serializes concurrent queue updates and captures nested field changes', async () => {
+    const database = await createTestDatabase();
+    await Promise.all([
+      database.recordMutationToQueue('tasks', 'task_race', 'upsert', task('First')),
+      database.recordMutationToQueue('tasks', 'task_race', 'upsert', task('Second')),
+    ]);
+    expect(await database.syncQueue.count()).toBe(1);
+    await database.settings.update('app-settings', { 'dailyTargets.standard.codingMinutes': 90 });
+    await vi.waitFor(async () => {
+      const queued = await database.syncQueue.where('entityType').equals('settings').first();
+      expect(queued?.payload?.dailyTargets).toMatchObject({ standard: { codingMinutes: 90 } });
+      expect(Object.keys(queued?.payload ?? {})).not.toContain('dailyTargets.standard.codingMinutes');
+    });
+  });
+
+  it('retains queued data when the server omits an acknowledgement', async () => {
+    const database = await createTestDatabase();
+    await database.tasks.put(task());
+    await waitForTaskQueue(database, 'Original task');
+    const server = createMockCloudServer();
+    const result = await runBidirectionalSync({
+      ...server,
+      async pushSync() { return { results: [], latestCursor: 0, serverTime: new Date().toISOString() }; },
+    }, database);
+    expect(result.ok).toBe(false);
+    expect(result.lastSyncedAt).toBeNull();
+    expect(await database.syncQueue.count()).toBe(1);
+  });
+
+  it('refuses migration to a different account before sending data', async () => {
+    const database = await createTestDatabase();
+    await database.syncMeta.update('sync-meta', { ownerUserId: 'original_owner' });
+    const api = createMockCloudServer();
+    const push = vi.spyOn(api, 'pushSync');
+    const result = await migrateExistingLocalData('other_owner', 'other@example.com', api, database);
+    expect(result.ok).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+    expect((await database.syncMeta.get('sync-meta'))?.ownerUserId).toBe('original_owner');
+  });
+
+  it('does not mark migration complete without every server acknowledgement', async () => {
+    const database = await createTestDatabase();
+    const server = createMockCloudServer();
+    const result = await migrateExistingLocalData('owner', 'owner@example.com', {
+      ...server,
+      async pushSync() { return { results: [], latestCursor: 0, serverTime: new Date().toISOString() }; },
+    }, database);
+    expect(result.ok).toBe(false);
+    expect((await database.syncMeta.get('sync-meta'))?.migratedAt).toBeNull();
+    expect(await database.codingProjects.count()).toBe(1);
+  });
+
+  it('pulls existing remote history after migrating local data', async () => {
+    const database = await createTestDatabase();
+    const api = createMockCloudServer();
+    await api.pushSync({ deviceId: 'remote', deviceName: 'Remote', platform: 'web', mutations: [{
+      clientMutationId: 'remote_mutation', entityType: 'tasks', entityId: 'remote_task',
+      operation: 'upsert', baseVersion: 0, payload: { ...task(), id: 'remote_task' },
+    }] });
+    expect((await migrateExistingLocalData('owner', 'owner@example.com', api, database)).ok).toBe(true);
+    expect((await database.syncMeta.get('sync-meta'))?.lastCursor).toBe(0);
+    expect((await runBidirectionalSync(api, database)).ok).toBe(true);
+    expect(await database.tasks.get('remote_task')).toBeDefined();
+  });
+});
 
 afterEach(async () => {
   while (dbsToClean.length) {

@@ -191,5 +191,14 @@ describe('Discipline OS scoring and streaks', () => {
 
     const bests = computePersonalBests(today, data);
     expect(bests.bestStreakDays).toBe(2);
+
+    // A returning user with more than a year of history must still see today's streak.
+    addMinimumDay('2028-01-01');
+    addMinimumDay('2028-01-02');
+    addMinimumDay('2028-01-03');
+    const returningStreaks = computeStreaks('2028-01-03', data);
+    expect(returningStreaks.currentStreak).toBe(3);
+    expect(returningStreaks.bestStreak).toBe(3);
+    expect(returningStreaks.minimumDaysCount).toBe(5);
   });
 });
