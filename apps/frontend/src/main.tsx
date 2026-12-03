@@ -2,7 +2,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ClerkProvider } from '@clerk/react';
 import { registerSW } from 'virtual:pwa-register';
-import { CLERK_PUBLISHABLE_KEY, isClerkConfigured } from '@/lib/clerkConfig';
+import {
+  CLERK_PUBLISHABLE_KEY,
+  getDisciplineClerkAppearance,
+  isClerkConfigured,
+  isDocumentDarkTheme,
+} from '@/lib/clerkConfig';
 import './index.css';
 import App from './App';
 
@@ -47,7 +52,11 @@ const rootElement = document.getElementById('root')!;
 createRoot(rootElement).render(
   <StrictMode>
     {isClerkConfigured ? (
-      <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} afterSignOutUrl="/">
+      <ClerkProvider
+        publishableKey={CLERK_PUBLISHABLE_KEY}
+        afterSignOutUrl="/"
+        appearance={getDisciplineClerkAppearance(isDocumentDarkTheme())}
+      >
         <App />
       </ClerkProvider>
     ) : (

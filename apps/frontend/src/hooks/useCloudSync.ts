@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, useClerk, useUser } from '@clerk/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/database';
-import { isClerkConfigured } from '@/lib/clerkConfig';
+import {
+  getDisciplineClerkAppearance,
+  isClerkConfigured,
+  isDocumentDarkTheme,
+} from '@/lib/clerkConfig';
 import {
   ApiError,
   createClerkApiClient,
@@ -310,7 +314,10 @@ export function useClerkCloudSync(): CloudSyncController {
     devices,
     apiClient,
     syncNow,
-    openAccountManager: () => clerk.openUserProfile(),
+    openAccountManager: () =>
+      clerk.openUserProfile({
+        appearance: getDisciplineClerkAppearance(isDocumentDarkTheme()),
+      }),
     signOut: async () => {
       await clerk.signOut();
     },

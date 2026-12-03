@@ -228,6 +228,33 @@ select {
   }
 }
 
+/* Clerk Sign-In & UserProfile visual integration with Discipline OS design tokens */
+.cl-cardBox {
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border-hairline) !important;
+  box-shadow: var(--shadow-card) !important;
+}
+
+.cl-card {
+  background-color: var(--bg-surface) !important;
+  box-shadow: none !important;
+}
+
+.cl-footer {
+  background: var(--bg-surface-elevated) !important;
+  border-top: 1px solid var(--border-hairline) !important;
+}
+
+.cl-formButtonPrimary {
+  background-color: var(--accent-primary) !important;
+  color: var(--accent-primary-fg) !important;
+  box-shadow: none !important;
+}
+
+.cl-formButtonPrimary:hover {
+  background-color: var(--accent-primary-hover) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

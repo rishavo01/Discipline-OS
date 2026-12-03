@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import type { ActivitySubTab, GrowthCategory, NavTab } from '@/types/domain';
+import { db } from '@/db/database';
 import { useAppBootstrap, useAppData } from '@/hooks/useAppData';
 import {
   useClerkCloudSync,
@@ -116,6 +117,9 @@ function DisciplineAppShell({ sync }: { sync: CloudSyncController }) {
         isDark={isDark}
         isOnline={sync.isOnline}
         hasCachedLocalAccount={sync.offlineLocalAccess}
+        onToggleTheme={() => {
+          void db.settings.update('app-settings', { theme: isDark ? 'light' : 'dark' });
+        }}
         onContinueOfflineLocal={() => setAllowOfflineLocalBypass(true)}
       />
     );
