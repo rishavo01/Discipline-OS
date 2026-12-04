@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   BookMarked,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Flame,
   Timer,
 } from 'lucide-react';
@@ -14,6 +16,7 @@ import { ALL_CATEGORIES, CATEGORY_META, cn, formatMinutes } from '@/lib/utils';
 import { BentoCard } from '@/components/premium/BentoCard';
 import { ProgressRing } from '@/components/premium/ProgressRing';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/primitives';
 
 interface CalendarViewProps {
   today: string;
@@ -79,6 +82,19 @@ export function CalendarView({
     [journalEntries, selectedDate]
   );
 
+  const statusMeta = useMemo(() => {
+    if (selectedSummary.status === 'standard') {
+      return { label: 'Standard Day', tone: 'emerald' as const };
+    }
+    if (selectedSummary.status === 'minimum') {
+      return { label: 'Minimum Day', tone: 'body' as const };
+    }
+    if (selectedSummary.status === 'partial') {
+      return { label: 'In Progress', tone: 'sales' as const };
+    }
+    return { label: 'No Activity', tone: 'neutral' as const };
+  }, [selectedSummary.status]);
+
   const goPrevMonth = () => {
     if (viewMonth === 0) {
       setViewYear((y) => y - 1);
@@ -132,7 +148,7 @@ export function CalendarView({
                 type="button"
                 onClick={goPrevMonth}
                 aria-label="Previous month"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -144,7 +160,7 @@ export function CalendarView({
                   setViewMonth(dt.getUTCMonth());
                   setSelectedDate(today);
                 }}
-                className="h-10 px-3.5 rounded-full bg-[var(--bg-surface-elevated)] text-xs font-bold text-[var(--text-primary)]"
+                className="h-10 px-3.5 rounded-full bg-[var(--bg-surface-elevated)] hover:bg-[var(--bg-surface-subtle)] text-xs font-bold text-[var(--text-primary)] transition-colors"
               >
                 Today
               </button>
@@ -152,7 +168,7 @@ export function CalendarView({
                 type="button"
                 onClick={goNextMonth}
                 aria-label="Next month"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] transition-colors"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -179,12 +195,22 @@ export function CalendarView({
 
               const dotColor =
                 summary.status === 'standard'
-                  ? 'bg-[#C6FF63]'
+                  ? 'bg-[var(--status-standard)]'
                   : summary.status === 'minimum'
-                    ? 'bg-[#A8E8B0]'
+                    ? 'bg-[var(--status-minimum)]'
                     : summary.status === 'partial'
                       ? 'bg-[var(--text-secondary)]'
                       : 'bg-transparent';
+
+              const cellSurface = isSelected
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border-[var(--accent-primary)] font-extrabold shadow-sm'
+                : summary.status === 'standard'
+                  ? 'bg-[var(--status-standard-soft)] border-[var(--status-standard)]/30 text-[var(--text-primary)] font-bold hover:border-[var(--status-standard)]'
+                  : summary.status === 'minimum'
+                    ? 'bg-[var(--status-minimum-soft)] border-[var(--status-minimum)]/30 text-[var(--text-primary)] font-semibold hover:border-[var(--status-minimum)]'
+                    : isToday
+                      ? 'bg-[var(--bg-surface-elevated)] border-[var(--accent-primary)]/50 text-[var(--text-primary)] font-bold'
+                      : 'bg-[var(--bg-surface-elevated)]/55 border-transparent text-[var(--text-primary)] hover:border-[var(--border-strong)]';
 
               return (
                 <button
@@ -192,12 +218,8 @@ export function CalendarView({
                   type="button"
                   onClick={() => setSelectedDate(cell.date)}
                   className={cn(
-                    'aspect-square rounded-2xl flex flex-col items-center justify-center gap-1 transition-colors border',
-                    isSelected
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-fg)] border-[var(--accent-primary)] font-extrabold'
-                      : isToday
-                        ? 'bg-[var(--bg-surface-elevated)] border-[var(--accent-primary)]/50 text-[var(--text-primary)] font-bold'
-                        : 'bg-[var(--bg-surface-elevated)]/45 border-transparent text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                    'aspect-square rounded-2xl flex flex-col items-center justify-center gap-1 transition-all border active:scale-95',
+                    cellSurface
                   )}
                 >
                   <span className="text-xs sm:text-sm tabular-nums leading-none">
@@ -216,17 +238,17 @@ export function CalendarView({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
               <Flame className="h-4 w-4 text-[var(--cat-sales)]" />
               {streaks.currentStreak}d current · {streaks.bestStreak}d best streak
             </span>
-            <div className="flex items-center gap-3 text-[11px]">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-[#C6FF63]" /> Standard
+            <div className="flex items-center gap-3 text-[11px] font-medium">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-[var(--status-standard)]" /> Standard
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-[#A8E8B0]" /> Minimum
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-[var(--status-minimum)]" /> Minimum
               </span>
             </div>
           </div>
@@ -235,9 +257,12 @@ export function CalendarView({
         {/* Selected Day Breakdown */}
         <BentoCard tone="neutral" className="lg:col-span-5 p-6 space-y-5">
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-[var(--text-secondary)]">Selected Day</p>
-              <h2 className="font-display text-xl font-extrabold mt-0.5">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-semibold text-[var(--text-secondary)]">Selected Day</p>
+                <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+              </div>
+              <h2 className="font-display text-xl font-extrabold leading-tight">
                 {formatDisplayDate(selectedDate)}
               </h2>
             </div>
@@ -249,15 +274,21 @@ export function CalendarView({
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5">
-              <p className="text-xs text-[var(--text-secondary)]">Focus time</p>
-              <p className="font-display text-lg font-extrabold tabular-nums mt-0.5">
+            <div className="rounded-2xl bg-[var(--bento-coding-bg)] text-[var(--bento-coding-fg)] p-3.5 border border-[var(--border-hairline)]">
+              <p className="text-xs text-[var(--bento-coding-muted)] inline-flex items-center gap-1.5 font-medium">
+                <Clock className="h-3.5 w-3.5 text-[var(--cat-coding)]" />
+                Focus time
+              </p>
+              <p className="font-display text-lg font-extrabold tabular-nums mt-1">
                 {formatMinutes(selectedSummary.focusMinutes)}
               </p>
             </div>
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5">
-              <p className="text-xs text-[var(--text-secondary)]">Tasks done</p>
-              <p className="font-display text-lg font-extrabold tabular-nums mt-0.5">
+            <div className="rounded-2xl bg-[var(--bento-body-bg)] text-[var(--bento-body-fg)] p-3.5 border border-[var(--border-hairline)]">
+              <p className="text-xs text-[var(--bento-body-muted)] inline-flex items-center gap-1.5 font-medium">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[var(--cat-body)]" />
+                Tasks done
+              </p>
+              <p className="font-display text-lg font-extrabold tabular-nums mt-1">
                 {selectedSummary.completedTasksCount}/{selectedSummary.totalTasksCount}
               </p>
             </div>
@@ -267,24 +298,43 @@ export function CalendarView({
             {ALL_CATEGORIES.map((cat) => {
               const stat = selectedSummary.categories[cat];
               const meta = CATEGORY_META[cat];
+              const pct = Math.min(100, Math.round((stat.score / 20) * 100));
               return (
                 <li
                   key={cat}
-                  className="flex items-center justify-between rounded-2xl bg-[var(--bg-surface-elevated)] px-3.5 py-2.5 text-sm"
+                  className="rounded-2xl bg-[var(--bg-surface-elevated)] border border-[var(--border-hairline)] px-3.5 py-2.5 text-sm space-y-2"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onOpenModule(cat)}
-                    className="font-semibold hover:text-[var(--accent-primary)] transition-colors"
-                  >
-                    {meta.shortLabel}
-                  </button>
-                  <span className="inline-flex items-center gap-2 text-xs font-bold tabular-nums">
-                    {stat.metStandard && (
-                      <Check className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={3} />
-                    )}
-                    {stat.score}/20
-                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenModule(cat)}
+                      className="inline-flex items-center gap-2 font-semibold hover:text-[var(--accent-primary)] transition-colors"
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: `var(--cat-${cat})` }}
+                      />
+                      {meta.shortLabel}
+                    </button>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold tabular-nums">
+                      {stat.metStandard && (
+                        <Check
+                          className="h-3.5 w-3.5 text-[var(--status-standard)]"
+                          strokeWidth={3}
+                        />
+                      )}
+                      {stat.score}/20
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[var(--bg-surface-subtle)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: `var(--cat-${cat})`,
+                      }}
+                    />
+                  </div>
                 </li>
               );
             })}
@@ -306,8 +356,9 @@ export function CalendarView({
             </div>
           )}
 
+
           {selectedJournal && (
-            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] p-3.5 space-y-1">
+            <div className="rounded-2xl bg-[var(--bg-surface-elevated)] border border-[var(--border-hairline)] p-3.5 space-y-1">
               <p className="text-xs font-semibold text-[var(--accent-primary)]">
                 Evening Reflection
               </p>

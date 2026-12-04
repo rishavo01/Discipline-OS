@@ -64,6 +64,13 @@ html.dark {
   --ring-start: #c6ff63;
   --ring-end: #a8e8b0;
 
+  /* Calendar & Heatmap Status Tokens (Dark) */
+  --status-standard: #c6ff63;
+  --status-standard-soft: rgba(198, 255, 99, 0.14);
+  --status-minimum: #a8e8b0;
+  --status-minimum-soft: rgba(168, 232, 176, 0.14);
+  --status-partial: rgba(198, 255, 99, 0.34);
+
   --dock-bg: rgba(24, 24, 24, 0.92);
   --dock-border: #2c2c2c;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45);
@@ -130,6 +137,13 @@ html.light {
   --ring-track: rgba(20, 20, 20, 0.11);
   --ring-start: #141414;
   --ring-end: #4d7c0f;
+
+  /* Calendar & Heatmap Status Tokens (Light) */
+  --status-standard: #4d7c0f;
+  --status-standard-soft: #d5eab9;
+  --status-minimum: #15803d;
+  --status-minimum-soft: #dcfce7;
+  --status-partial: rgba(77, 124, 15, 0.28);
 
   --dock-bg: rgba(255, 255, 255, 0.92);
   --dock-border: rgba(20, 20, 20, 0.08);

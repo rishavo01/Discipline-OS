@@ -10,13 +10,13 @@ interface WeeklyHeatmapProps {
 export function WeeklyHeatmap({ days, compact = false }: WeeklyHeatmapProps) {
   const getCellStyle = (summary: DaySummary) => {
     if (summary.status === 'standard') {
-      return 'bg-[#C6FF63] dark:bg-[#C6FF63] border-[#C6FF63] light:bg-[#141414]';
+      return 'bg-[var(--status-standard)] border-[var(--status-standard)]';
     }
     if (summary.status === 'minimum') {
-      return 'bg-[#A8E8B0] border-[#A8E8B0]';
+      return 'bg-[var(--status-minimum)] border-[var(--status-minimum)]';
     }
     if (summary.status === 'partial') {
-      return 'bg-[var(--accent-primary)]/30 border-[var(--accent-primary)]/35';
+      return 'bg-[var(--status-partial)] border-[var(--status-standard)]/35';
     }
     return 'bg-[var(--bg-surface-elevated)] border-[var(--border-hairline)]';
   };
@@ -63,15 +63,15 @@ export function WeeklyHeatmap({ days, compact = false }: WeeklyHeatmapProps) {
             Rest/None
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-[4px] bg-[var(--accent-primary)]/30" />
+            <span className="h-2.5 w-2.5 rounded-[4px] bg-[var(--status-partial)]" />
             Partial
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-[4px] bg-[#A8E8B0]" />
+            <span className="h-2.5 w-2.5 rounded-[4px] bg-[var(--status-minimum)]" />
             Minimum
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-[4px] bg-[#C6FF63]" />
+            <span className="h-2.5 w-2.5 rounded-[4px] bg-[var(--status-standard)]" />
             Standard
           </span>
         </div>
