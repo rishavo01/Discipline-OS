@@ -24,6 +24,7 @@ import {
   getElapsedFocusSeconds,
   getRemainingBreakSeconds,
   getRemainingFocusSeconds,
+  getTimerAfterBreak,
   isBreakFinished,
   isFocusFinished,
 } from '@/lib/timer';
@@ -133,15 +134,10 @@ export function FocusTimer({
       if (isFocusFinished(activeTimer, current)) {
         void completeFocusSession(activeTimer, true);
       } else if (isBreakFinished(activeTimer, current)) {
-        void db.activeTimer.put({
-          ...createDefaultTimerState(),
-          category: activeTimer.category,
-          mode: activeTimer.mode,
-          plannedSeconds: activeTimer.plannedSeconds,
-          breakPlannedSeconds: activeTimer.breakPlannedSeconds,
-          distractionFree: activeTimer.distractionFree,
-        });
-        setCompletionNotice('Break complete. Ready for your next block.');
+        void db.activeTimer.put(getTimerAfterBreak(activeTimer));
+        setCompletionNotice(activeTimer.sessionStartedIso
+          ? 'Break complete. Resume your focus session.'
+          : 'Break complete. Ready for your next block.');
       }
     };
 
@@ -251,6 +247,10 @@ export function FocusTimer({
   };
 
   const handleStop = async () => {
+    if (isBreakMode) {
+      await db.activeTimer.put(getTimerAfterBreak(activeTimer));
+      return;
+    }
     await db.activeTimer.put({
       ...createDefaultTimerState(),
       category: activeTimer.category,
@@ -263,10 +263,13 @@ export function FocusTimer({
 
   const handleStartBreak = async (minutes: number) => {
     setCompletionNotice(null);
+    const now = Date.now();
     await db.activeTimer.update('current-timer', {
       status: 'break_running',
+      startedAtMs: null,
+      accumulatedSeconds: getElapsedFocusSeconds(activeTimer, now),
       breakPlannedSeconds: minutes * 60,
-      breakStartedAtMs: Date.now(),
+      breakStartedAtMs: now,
       breakAccumulatedSeconds: 0,
     });
   };

@@ -24,6 +24,16 @@ export function getRemainingBreakSeconds(timer: ActiveTimerState, nowMs = Date.n
   return Math.max(0, timer.breakPlannedSeconds - getElapsedBreakSeconds(timer, nowMs));
 }
 
+export function getTimerAfterBreak(timer: ActiveTimerState): ActiveTimerState {
+  return {
+    ...timer,
+    status: timer.sessionStartedIso ? 'paused' : 'idle',
+    startedAtMs: null,
+    breakStartedAtMs: null,
+    breakAccumulatedSeconds: 0,
+  };
+}
+
 export function isFocusFinished(timer: ActiveTimerState, nowMs = Date.now()): boolean {
   return (
     timer.status === 'running' &&

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DisciplineOSDatabase, initializeDatabase } from '@/db/database';
+import { DisciplineOSDatabase, exportAllData, importAllData, initializeDatabase } from '@/db/database';
 import type {
   ApiClient,
   SyncPullEventItem,
@@ -207,6 +207,95 @@ async function waitForTaskQueue(database: DisciplineOSDatabase, title: string) {
 }
 
 describe('Sync regression coverage', () => {
+  it('propagates restored values and removed records to a second device', async () => {
+    const database = await createTestDatabase();
+    const otherDevice = await createTestDatabase();
+    const server = createMockCloudServer();
+    await database.tasks.put(task('Backed-up title'));
+    await waitForTaskQueue(database, 'Backed-up title');
+    await runBidirectionalSync(server, database);
+    const backup = await exportAllData(database);
+
+    await database.tasks.update('task_race', { title: 'Newer cloud title' });
+    await database.tasks.put({ ...task('Remove on restore'), id: 'removed_task' });
+    await waitForTaskQueue(database, 'Newer cloud title');
+    await vi.waitFor(async () => expect(await database.syncQueue.count()).toBe(2));
+    await runBidirectionalSync(server, database);
+    await runBidirectionalSync(server, otherDevice);
+    expect(await otherDevice.tasks.get('removed_task')).toBeDefined();
+
+    await database.tasks.update('task_race', { title: 'Stale offline edit' });
+    await waitForTaskQueue(database, 'Stale offline edit');
+    await importAllData(backup, database);
+    expect((await runBidirectionalSync(server, database)).ok).toBe(true);
+    await runBidirectionalSync(server, otherDevice);
+    expect((await otherDevice.tasks.get('task_race'))?.title).toBe('Backed-up title');
+    expect(await otherDevice.tasks.get('removed_task')).toBeUndefined();
+    expect(await database.syncQueue.count()).toBe(0);
+  });
+
+  it('applies a server deletion when a conflict response is lost and retried', async () => {
+    const database = await createTestDatabase();
+    const server = createMockCloudServer();
+    await database.tasks.put(task());
+    await waitForTaskQueue(database, 'Original task');
+    await runBidirectionalSync(server, database);
+    await server.pushSync({ deviceId: 'remote', deviceName: 'Remote', platform: 'web', mutations: [{
+      clientMutationId: 'remote_delete', entityType: 'tasks', entityId: 'task_race',
+      operation: 'delete', baseVersion: 1,
+    }] });
+    await database.tasks.update('task_race', { title: 'Offline edit' });
+    await waitForTaskQueue(database, 'Offline edit');
+    const lostResponseApi: ApiClient = {
+      ...server,
+      async pushSync(input) {
+        await server.pushSync(input);
+        throw new Error('Response lost after conflict');
+      },
+    };
+    expect((await runBidirectionalSync(lostResponseApi, database)).ok).toBe(false);
+    expect((await runBidirectionalSync(server, database, { forceRetryFailed: true })).ok).toBe(true);
+    expect(await database.tasks.get('task_race')).toBeUndefined();
+    expect(await database.syncQueue.count()).toBe(0);
+  });
+
+  it('recovers merged journal text when the merge response is lost and retried', async () => {
+    const database = await createTestDatabase();
+    const server = createMockCloudServer();
+    const journal = {
+      id: '2026-12-01', date: '2026-12-01', accomplished: 'Initial text',
+      distracted: '', avoided: '', learned: '', tomorrowPriority: '',
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+    const remoteEdit = (id: string, text: string, baseVersion: number) => server.pushSync({
+      deviceId: 'remote', deviceName: 'Remote', platform: 'web', mutations: [{
+        clientMutationId: id, entityType: 'journalEntries', entityId: journal.id,
+        operation: 'upsert', baseVersion, payload: { ...journal, accomplished: text },
+      }],
+    });
+    await remoteEdit('initial', 'Initial text', 0);
+    await runBidirectionalSync(server, database);
+    await remoteEdit('remote_edit', 'Remote contribution', 1);
+    await database.journalEntries.update(journal.id, { accomplished: 'Local contribution' });
+    await vi.waitFor(async () => expect(await database.syncQueue.count()).toBe(1));
+    const lostResponseApi: ApiClient = {
+      ...server,
+      async pushSync(input) {
+        await server.pushSync(input);
+        throw new Error('Response lost after commit');
+      },
+    };
+    expect((await runBidirectionalSync(lostResponseApi, database)).ok).toBe(false);
+    const retry = await runBidirectionalSync(server, database, { forceRetryFailed: true });
+    expect(retry.ok).toBe(true);
+    const saved = await database.journalEntries.get(journal.id);
+    expect(saved?.accomplished).toContain('Remote contribution');
+    expect(saved?.accomplished).toContain('Local contribution');
+    expect(await database.syncQueue.count()).toBe(0);
+    await runBidirectionalSync(server, database);
+    expect((await database.journalEntries.get(journal.id))?.accomplished).toBe(saved?.accomplished);
+  });
+
   it('preserves an edit made while its previous payload is uploading', async () => {
     const database = await createTestDatabase();
     const server = createMockCloudServer();

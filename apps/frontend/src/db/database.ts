@@ -446,63 +446,69 @@ export async function importAllData(
   }
 
   const data = parsed.data as BackupPayload;
+  const restoredTables: { name: SyncableTableName; records: { id: string }[] }[] = [
+    { name: 'settings', records: [data.settings] },
+    { name: 'tasks', records: data.tasks },
+    { name: 'focusSessions', records: data.focusSessions },
+    { name: 'fitnessLogs', records: data.fitnessLogs },
+    { name: 'bodyMetrics', records: data.bodyMetrics },
+    { name: 'englishLogs', records: data.englishLogs },
+    { name: 'vocabulary', records: data.vocabulary },
+    { name: 'ieltsMocks', records: data.ieltsMocks },
+    { name: 'codingProjects', records: data.codingProjects.length
+      ? data.codingProjects : [createDefaultMeroPharmaProject()] },
+    { name: 'codingLogs', records: data.codingLogs },
+    { name: 'salesLeads', records: data.salesLeads },
+    { name: 'salesActivities', records: data.salesActivities },
+    { name: 'disciplineLogs', records: data.disciplineLogs },
+    { name: 'journalEntries', records: data.journalEntries },
+  ];
 
   database.suppressSyncCapture = true;
   try {
     await database.transaction(
       'rw',
       [
-        database.settings,
-        database.tasks,
-        database.focusSessions,
-        database.fitnessLogs,
-        database.bodyMetrics,
-        database.englishLogs,
-        database.vocabulary,
-        database.ieltsMocks,
-        database.codingProjects,
-        database.codingLogs,
-        database.salesLeads,
-        database.salesActivities,
-        database.disciplineLogs,
-        database.journalEntries,
+        ...restoredTables.map(({ name }) => database.table(name)),
+        database.syncQueue,
+        database.entityVersions,
       ],
       async () => {
-        await Promise.all([
-          database.settings.clear(),
-          database.tasks.clear(),
-          database.focusSessions.clear(),
-          database.fitnessLogs.clear(),
-          database.bodyMetrics.clear(),
-          database.englishLogs.clear(),
-          database.vocabulary.clear(),
-          database.ieltsMocks.clear(),
-          database.codingProjects.clear(),
-          database.codingLogs.clear(),
-          database.salesLeads.clear(),
-          database.salesActivities.clear(),
-          database.disciplineLogs.clear(),
-          database.journalEntries.clear(),
-        ]);
+        const now = new Date().toISOString();
+        for (const { name, records } of restoredTables) {
+          const table = database.table(name);
+          const previousIds = new Set((await table.toCollection().primaryKeys()).map(String));
+          const queued = await database.syncQueue.where('entityType').equals(name).toArray();
+          queued.forEach((item) => previousIds.add(item.entityId));
 
-        await database.settings.put(data.settings);
-        if (data.tasks.length) await database.tasks.bulkPut(data.tasks);
-        if (data.focusSessions.length) await database.focusSessions.bulkPut(data.focusSessions);
-        if (data.fitnessLogs.length) await database.fitnessLogs.bulkPut(data.fitnessLogs);
-        if (data.bodyMetrics.length) await database.bodyMetrics.bulkPut(data.bodyMetrics);
-        if (data.englishLogs.length) await database.englishLogs.bulkPut(data.englishLogs);
-        if (data.vocabulary.length) await database.vocabulary.bulkPut(data.vocabulary);
-        if (data.ieltsMocks.length) await database.ieltsMocks.bulkPut(data.ieltsMocks);
-        if (data.codingProjects.length) {
-          await database.codingProjects.bulkPut(data.codingProjects);
-        } else {
-          await database.codingProjects.put(createDefaultMeroPharmaProject());
+          // Replace data and its pending mutations together. Fresh mutation IDs
+          // prevent retries from reusing pre-restore server acknowledgements.
+          await database.syncQueue.where('entityType').equals(name).delete();
+          await table.clear();
+          if (records.length) await table.bulkPut(records);
+
+          const mutations: SyncQueueItem[] = [];
+          for (const record of records) {
+            previousIds.delete(record.id);
+            const known = await database.entityVersions.get(`${name}:${record.id}`);
+            mutations.push({
+              id: createId('mut'), entityType: name, entityId: record.id,
+              operation: 'upsert', baseVersion: known?.version ?? 0,
+              payload: { ...record }, attempts: 0, nextRetryAt: 0,
+              status: 'pending', lastError: null, createdAt: now,
+            });
+          }
+          // Records omitted by the backup must also be removed from the cloud.
+          for (const entityId of previousIds) {
+            const known = await database.entityVersions.get(`${name}:${entityId}`);
+            mutations.push({
+              id: createId('mut'), entityType: name, entityId,
+              operation: 'delete', baseVersion: known?.version ?? 0,
+              attempts: 0, nextRetryAt: 0, status: 'pending', lastError: null, createdAt: now,
+            });
+          }
+          if (mutations.length) await database.syncQueue.bulkPut(mutations);
         }
-        if (data.codingLogs.length) await database.codingLogs.bulkPut(data.codingLogs);
-        if (data.salesLeads.length) await database.salesLeads.bulkPut(data.salesLeads);
-        if (data.salesActivities.length) await database.salesActivities.bulkPut(data.salesActivities);
-        if (data.disciplineLogs.length) await database.disciplineLogs.bulkPut(data.disciplineLogs);
-        if (data.journalEntries.length) await database.journalEntries.bulkPut(data.journalEntries);
       }
     );
   } finally {

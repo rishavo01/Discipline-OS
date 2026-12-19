@@ -164,6 +164,21 @@ export async function runBidirectionalSync(
         if (itemResult.status === 'applied' || itemResult.status === 'duplicate') {
           await database.syncQueue.delete(itemResult.clientMutationId);
           if (isSyncableTable(itemResult.entityType)) {
+            // A duplicate can be the retry of a merged/conflicting mutation whose
+            // response was lost. Apply its snapshot before advancing the version,
+            // otherwise the pull phase will skip that canonical server record.
+            if (itemResult.status === 'duplicate' && itemResult.serverRecord !== undefined) {
+              await applyPulledEventLocally(database, {
+                seq: itemResult.serverSeq,
+                entityType: itemResult.entityType,
+                entityId: itemResult.entityId,
+                operation: itemResult.serverRecord ? 'upsert' : 'delete',
+                version: itemResult.version,
+                payload: itemResult.serverRecord ?? null,
+                deletedAt: itemResult.serverRecord ? null : res.serverTime,
+                createdAt: res.serverTime,
+              });
+            }
             await database.entityVersions.put({
               key: `${itemResult.entityType}:${itemResult.entityId}`,
               entityType: itemResult.entityType,
